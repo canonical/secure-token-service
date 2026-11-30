@@ -100,6 +100,8 @@ checks:
         - OIDC_TENANT_CLAIM
         - OIDCU1SSOIDClaim
         - OIDC_U1_SSO_ID_CLAIM
+        - CoerceNonUUIDSub
+        - COERCE_NON_UUID_SUB
     - id: oidc_email_verified_and_claims
       path: internal/http/server.go
       needles:
@@ -123,6 +125,8 @@ checks:
       needles:
         - ValidateIdentity
         - ErrInvalidSessionIdentity
+        - DeriveSubUUID
+        - CoerceSubToUUID
     - id: session_extend_unified_expiry
       path: cmd/sts/extend_sessions.go
       needles:

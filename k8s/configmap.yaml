@@ -33,6 +33,7 @@ data:
   OIDC_SCOPES: "openid,profile,email,offline_access"
   OIDC_TENANT_CLAIM: "tenant"
   OIDC_U1_SSO_ID_CLAIM: "u1_sso_id"
+  COERCE_NON_UUID_SUB: "false"
   
   # Multi-Provider Configuration
   DEFAULT_AUTH_PROVIDER: "openid"

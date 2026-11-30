@@ -91,7 +91,7 @@ Exchanges an opaque session cookie for a signed internal JWT containing user ide
 }
 ```
 
-**JWT Claims Example (Ubuntu One OpenID 2.0 session — `sub` omitted)**:
+**JWT Claims Example (Ubuntu One OpenID 2.0 session — `sub` omitted by default; set to deterministic UUIDv5 when `COERCE_NON_UUID_SUB=true`)**:
 ```json
 {
   "iss": "https://sts.example.com",

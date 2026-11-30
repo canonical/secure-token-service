@@ -84,6 +84,14 @@ func WithU1SSOIDClaim(claim string) ServerOption {
 	}
 }
 
+// WithCoerceNonUUIDSub enables deterministic UUIDv5 derivation for non-UUID
+// OIDC sub claims (e.g. Dex) and Ubuntu One OpenID 2.0 subjects.
+func WithCoerceNonUUIDSub(enabled bool) ServerOption {
+	return func(s *Server) {
+		s.coerceNonUUIDSub = enabled
+	}
+}
+
 // Server handles HTTP endpoints for OIDC flow, OpenID flow, and JWKS.
 type Server struct {
 	sessionStore    session.Store
@@ -94,6 +102,7 @@ type Server struct {
 	defaultProvider string
 	tenantClaim     string
 	u1SSOIDClaim    string
+	coerceNonUUIDSub bool
 	sessionExpiry   time.Duration
 	observability   *observability.Observability
 	allowedHosts    []string
@@ -636,6 +645,13 @@ func (s *Server) handleOpenIDCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	normalizedClaims := claims.NormalizedClaims()
+	if s.coerceNonUUIDSub {
+		derivedSub := session.DeriveSubUUID("openid", userID)
+		userID = derivedSub
+		normalizedClaims["sub"] = derivedSub
+	}
+
 	s.logger(r.Context()).Info("OpenID authenticated user",
 		zap.String("user_id", userID),
 		zap.String("email", claims.Email),
@@ -650,7 +666,7 @@ func (s *Server) handleOpenIDCallback(w http.ResponseWriter, r *http.Request) {
 		SessionID: sessionID,
 		UserID:    userID,
 		Provider:  "openid",
-		Claims:    claims.NormalizedClaims(),
+		Claims:    normalizedClaims,
 		CreatedAt: now,
 		ExpiresAt: expiresAt,
 	}
@@ -962,6 +978,9 @@ func (s *Server) normalizeOIDCClaims(ctx context.Context, raw map[string]interfa
 	claims := make(map[string]interface{})
 
 	sub := stringClaim(raw, "sub")
+	if s.coerceNonUUIDSub && sub != "" {
+		sub = session.CoerceSubToUUID("oidc", sub)
+	}
 	email := stringClaim(raw, "email")
 	// Verify email_verified before promoting email to normalized claims or
 	// allowing session creation.
@@ -1078,7 +1097,11 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 
 	isOpenID := strings.EqualFold(sess.Provider, "openid")
 	user := &meUser{}
-	if !isOpenID {
+	if isOpenID {
+		if sub := stringClaim(sess.Claims, "sub"); sub != "" {
+			user.ID = sub
+		}
+	} else {
 		user.ID = strings.TrimSpace(sess.UserID)
 	}
 	if email := stringClaim(sess.Claims, "email"); email != "" {

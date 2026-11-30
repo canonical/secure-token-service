@@ -114,16 +114,15 @@ func (s *Server) ExchangeSession(ctx context.Context, req *stsv1.ExchangeRequest
 	}
 
 	// Copy session claims, normalizing email and u1_sso_id (trimmed non-empty strings)
-	// and stripping legacy claimed_id. For OpenID 2.0 sessions, omit "sub" and pass an
-	// empty subject to MintToken so minted JWTs carry email and u1_sso_id without a
-	// synthetic sub.
+	// and stripping legacy claimed_id. For OpenID 2.0 sessions, emit the derived UUID
+	// sub when present (validated by ValidateIdentity); otherwise omit "sub".
 	isOpenID := strings.EqualFold(sess.Provider, "openid")
 	claims := make(map[string]interface{})
 	for k, v := range sess.Claims {
 		if k == "claimed_id" {
 			continue
 		}
-		if k == "email" || k == "u1_sso_id" {
+		if k == "email" || k == "u1_sso_id" || k == "sub" {
 			if strVal, ok := v.(string); ok {
 				if trimmed := strings.TrimSpace(strVal); trimmed != "" {
 					claims[k] = trimmed
@@ -131,17 +130,18 @@ func (s *Server) ExchangeSession(ctx context.Context, req *stsv1.ExchangeRequest
 			}
 			continue
 		}
-		if isOpenID && k == "sub" {
-			continue
-		}
 		claims[k] = v
 	}
 
 	subject := strings.TrimSpace(sess.UserID)
 	if isOpenID {
-		subject = ""
+		if subClaim, ok := claims["sub"].(string); ok && subClaim != "" {
+			subject = subClaim
+		} else {
+			delete(claims, "sub")
+			subject = ""
+		}
 	}
-
 	// Mint internal JWT
 	token, err := s.keyManager.MintToken(
 		subject,

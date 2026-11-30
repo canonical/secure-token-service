@@ -1419,6 +1419,54 @@ func TestHandleOpenIDCallback(t *testing.T) {
 		}
 	})
 
+	t.Run("CoerceNonUUIDSub enabled derives deterministic UUIDv5 sub and UserID", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		cookieManager := NewMockAuthCookieManager(ctrl)
+		openIDProvider := NewMockOpenIDProvider(ctrl)
+		store := NewMockStore(ctrl)
+
+		server := NewServer(store, nil, cookieManager, nil, nil, WithOpenIDProvider(openIDProvider), WithCoerceNonUUIDSub(true))
+
+		cookieManager.EXPECT().
+			GetAuthState(gomock.Any()).
+			Return(&cookie.AuthState{State: "mock-openid-state", ReturnTo: "/dashboard", Provider: "openid"}, nil)
+		cookieManager.EXPECT().ClearAuthState(gomock.Any(), gomock.Any())
+
+		openIDProvider.EXPECT().
+			VerifyCallback(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(&openid.Claims{
+				ClaimedID: "https://login.ubuntu.com/+id/user123",
+				Email:     "testuser@example.com",
+				FullName:  "Test User",
+			}, nil)
+
+		wantSub := session.DeriveSubUUID("openid", "user123")
+		store.EXPECT().
+			Set(gomock.Any(), gomock.Cond(func(x any) bool {
+				s, ok := x.(*session.Session)
+				if !ok {
+					return false
+				}
+				return s.UserID == wantSub &&
+					s.Provider == "openid" &&
+					s.Claims["sub"] == wantSub &&
+					s.Claims["u1_sso_id"] == "user123" &&
+					s.Claims["email"] == "testuser@example.com"
+			})).
+			Return(nil)
+		cookieManager.EXPECT().SetSessionCookie(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/openid/callback?state=mock-openid-state&openid.mode=id_res", nil)
+		w := httptest.NewRecorder()
+		server.Router().ServeHTTP(w, req)
+
+		if w.Code != http.StatusFound {
+			t.Errorf("Expected status 302, got %d", w.Code)
+		}
+	})
+
 	t.Run("Invalid return_to in state falls back to /", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
@@ -2113,6 +2161,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 		name         string
 		tenantClaim  string
 		u1SSOIDClaim string
+		coerceNonUUIDSub bool
 		rawClaims    map[string]interface{}
 		wantReject   bool
 		wantUserID   string
@@ -2251,6 +2300,34 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 			},
 			wantReject: true,
 		},
+		{
+			name:             "Dex non-UUID sub coerced to deterministic UUIDv5 when flag enabled",
+			coerceNonUUIDSub: true,
+			rawClaims: map[string]interface{}{
+				"sub":   "CgcyMzEyNzM0EgVwbGFpbg",
+				"email": "dexuser@canonical.com",
+			},
+			wantUserID: session.DeriveSubUUID("oidc", "CgcyMzEyNzM0EgVwbGFpbg"),
+			wantClaims: map[string]interface{}{
+				"sub":          session.DeriveSubUUID("oidc", "CgcyMzEyNzM0EgVwbGFpbg"),
+				"email":        "dexuser@canonical.com",
+				"idp_provider": "oidc",
+			},
+		},
+		{
+			name:             "Kratos UUIDv4 sub preserved verbatim when flag enabled",
+			coerceNonUUIDSub: true,
+			rawClaims: map[string]interface{}{
+				"sub":   "a1b2c3d4-e5f6-4789-abcd-ef1234567890",
+				"email": "kratosuser@canonical.com",
+			},
+			wantUserID: "a1b2c3d4-e5f6-4789-abcd-ef1234567890",
+			wantClaims: map[string]interface{}{
+				"sub":          "a1b2c3d4-e5f6-4789-abcd-ef1234567890",
+				"email":        "kratosuser@canonical.com",
+				"idp_provider": "oidc",
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -2270,6 +2347,9 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 			}
 			if tc.u1SSOIDClaim != "" {
 				opts = append(opts, WithU1SSOIDClaim(tc.u1SSOIDClaim))
+			}
+			if tc.coerceNonUUIDSub {
+				opts = append(opts, WithCoerceNonUUIDSub(true))
 			}
 			server := NewServer(store, nil, cookieManager, oidcProvider, nil, opts...)
 
@@ -2449,6 +2529,49 @@ func TestHandleMe(t *testing.T) {
 		}
 		if _, exists := user["tenant"]; exists {
 			t.Errorf("expected tenant to be omitted, got %#v", user["tenant"])
+		}
+	})
+
+	t.Run("Coerced OpenID session exposes derived UUID id alongside u1_sso_id -> 200", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		cookieManager := NewMockAuthCookieManager(ctrl)
+		store := NewMockStore(ctrl)
+		server := NewServer(store, nil, cookieManager, nil, nil)
+
+		derivedSub := session.DeriveSubUUID("openid", "Xb6LTdm")
+		cookieManager.EXPECT().Decode("session_id", "enc-cookie", gomock.Any()).Return("sess-coerced", nil)
+		store.EXPECT().Get(gomock.Any(), "sess-coerced").Return(&session.Session{
+			SessionID: "sess-coerced",
+			UserID:    derivedSub,
+			Provider:  "openid",
+			Claims: map[string]interface{}{
+				"sub":       derivedSub,
+				"email":     "u1@canonical.com",
+				"u1_sso_id": "Xb6LTdm",
+				"name":      "Ubuntu User",
+			},
+		}, nil)
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+		req.AddCookie(&http.Cookie{Name: "session_id", Value: "enc-cookie"})
+		w := httptest.NewRecorder()
+		server.Router().ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		assertSecurityHeaders(t, w)
+
+		var body map[string]interface{}
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		user := body["user"].(map[string]interface{})
+		if user["id"] != derivedSub {
+			t.Errorf("id = %v, want %s", user["id"], derivedSub)
+		}
+		if user["u1_sso_id"] != "Xb6LTdm" {
+			t.Errorf("u1_sso_id = %v, want Xb6LTdm", user["u1_sso_id"])
 		}
 	})
 

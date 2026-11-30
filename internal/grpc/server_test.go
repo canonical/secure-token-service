@@ -128,7 +128,6 @@ func TestExchangeSession_WithOpenIDClaims(t *testing.T) {
 			UserID:    "Xb6LTdm",
 			Provider:  "openid",
 			Claims: map[string]interface{}{
-				"sub":          "spoofed-openid-sub",
 				"claimed_id":   "https://login.ubuntu.com/+id/Xb6LTdm",
 				"nickname":     "testuser",
 				"name":         "Test User",
@@ -167,6 +166,49 @@ func TestExchangeSession_WithOpenIDClaims(t *testing.T) {
 
 	if resp.ExpiresIn != 3600 {
 		t.Errorf("Expected expiry 3600, got: %d", resp.ExpiresIn)
+	}
+}
+
+func TestExchangeSession_WithCoercedOpenIDSub(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx := context.Background()
+	cookieManager := NewMockCookieManager(ctrl)
+	sessionStore := NewMockSessionStore(ctrl)
+	keyManager := NewMockKeyManager(ctrl)
+	server := NewServer(sessionStore, keyManager, cookieManager, "test-issuer", "test-audience", 3600, nil)
+
+	derivedSub := session.DeriveSubUUID("openid", "Xb6LTdm")
+	cookieManager.EXPECT().Decode("session_id", "coerced-openid-cookie", gomock.Any()).Return("session-coerced-123", nil)
+	sessionStore.EXPECT().Get(ctx, "session-coerced-123").Return(&session.Session{
+		SessionID: "session-coerced-123",
+		UserID:    derivedSub,
+		Provider:  "openid",
+		Claims: map[string]interface{}{
+			"sub":          derivedSub,
+			"email":        "user@example.com",
+			"u1_sso_id":    "Xb6LTdm",
+			"idp_provider": "openid",
+		},
+	}, nil)
+
+	expectedClaims := map[string]interface{}{
+		"sub":          derivedSub,
+		"email":        "user@example.com",
+		"u1_sso_id":    "Xb6LTdm",
+		"idp_provider": "openid",
+	}
+	keyManager.EXPECT().
+		MintToken(derivedSub, "test-issuer", "test-audience", 3600, expectedClaims).
+		Return("mock-jwt-coerced-openid", nil)
+
+	resp, err := server.ExchangeSession(ctx, &stsv1.ExchangeRequest{SessionCookie: "coerced-openid-cookie"})
+	if err != nil {
+		t.Fatalf("Expected no error, got: %v", err)
+	}
+	if resp.AccessToken != "mock-jwt-coerced-openid" {
+		t.Errorf("Expected token 'mock-jwt-coerced-openid', got: %s", resp.AccessToken)
 	}
 }
 
@@ -366,6 +408,19 @@ func TestExchangeSession_RejectsLegacyAndInconsistentSessions(t *testing.T) {
 				Claims: map[string]interface{}{
 					"sub":   "oidc-sub-999",
 					"email": "   ",
+				},
+			},
+		},
+		{
+			name: "OpenID session with spoofed sub claim rejected",
+			sess: &session.Session{
+				SessionID: "spoofed-sub-openid",
+				UserID:    "Xb6LTdm",
+				Provider:  "openid",
+				Claims: map[string]interface{}{
+					"sub":       "spoofed-openid-sub",
+					"email":     "alice@canonical.com",
+					"u1_sso_id": "Xb6LTdm",
 				},
 			},
 		},
