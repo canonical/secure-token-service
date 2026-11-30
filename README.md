@@ -380,6 +380,7 @@ CREATE INDEX hydra_jwk_kid_idx ON hydra_jwk USING GIN (keydata);
 | `OIDC_REDIRECT_URL` | `http://localhost:8080/auth/callback` | OAuth2 redirect URI |
 | `OIDC_TENANT_CLAIM` | `tenant` | OIDC ID token claim name mapped to normalized `tenant` claim |
 | `OIDC_U1_SSO_ID_CLAIM` | `u1_sso_id` | OIDC ID token claim name mapped to normalized `u1_sso_id` claim |
+| `COERCE_NON_UUID_SUB` | `false` | When `true` (dev/Dex), deterministically derives UUIDv5 `sub` for non-UUID OIDC `sub` claims and Ubuntu One OpenID 2.0 sessions (keep `false` in production so `sub` is Kratos ID) |
 | `UBUNTU_ONE_OPENID_URL` | `https://login.ubuntu.com/+openid` | Ubuntu One OpenID 2.0 endpoint |
 | `UBUNTU_ONE_REALM` | `http://localhost:8080` | OpenID trust realm matching service URL |
 | `ALLOWED_RETURN_TO_HOSTS` | - | Comma-separated list of additional trusted hosts allowed for `return_to` redirection |

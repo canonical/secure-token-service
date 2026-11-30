@@ -859,3 +859,58 @@ func TestValkeyStoreUnit_RejectsEmptyUserID(t *testing.T) {
 		t.Error("RevokeUserSessionsExcept accepted whitespace userID")
 	}
 }
+
+func TestDeriveSubUUIDAndCoerce(t *testing.T) {
+	dexSub := "CgcyMzEyNzM0EgVwbGFpbg"
+	u1ID := "Xb6LTdm"
+	kratosUUID := "a1b2c3d4-e5f6-4789-abcd-ef1234567890"
+
+	gotDex1 := CoerceSubToUUID("oidc", dexSub)
+	gotDex2 := CoerceSubToUUID("oidc", dexSub)
+	if gotDex1 != gotDex2 {
+		t.Fatalf("CoerceSubToUUID not deterministic: %q vs %q", gotDex1, gotDex2)
+	}
+	if gotDex1 == dexSub {
+		t.Fatalf("expected non-UUID Dex sub to be coerced, got %q", gotDex1)
+	}
+	if gotKratos := CoerceSubToUUID("oidc", kratosUUID); gotKratos != kratosUUID {
+		t.Fatalf("expected valid Kratos UUID to be preserved verbatim, got %q", gotKratos)
+	}
+	if gotHex := CoerceSubToUUID("oidc", "a1b2c3d4e5f64789abcdef1234567890"); gotHex == "a1b2c3d4e5f64789abcdef1234567890" || len(gotHex) != 36 {
+		t.Fatalf("expected non-canonical 32-char hex to be coerced to 36-char UUIDv5, got %q", gotHex)
+	}
+
+	gotU1 := DeriveSubUUID("openid", u1ID)
+	if gotU1 != DeriveSubUUID("openid", u1ID) {
+		t.Fatalf("DeriveSubUUID not deterministic for openid")
+	}
+	if gotU1 == DeriveSubUUID("oidc", u1ID) {
+		t.Fatalf("expected provider domain separation between openid and oidc, both produced %q", gotU1)
+	}
+
+	coercedOpenID := &Session{
+		UserID:   gotU1,
+		Provider: "openid",
+		Claims: map[string]interface{}{
+			"sub":       gotU1,
+			"u1_sso_id": u1ID,
+			"email":     "alice@canonical.com",
+		},
+	}
+	if err := coercedOpenID.ValidateIdentity(); err != nil {
+		t.Fatalf("expected coerced OpenID session to pass ValidateIdentity, got: %v", err)
+	}
+
+	spoofedOpenID := &Session{
+		UserID:   kratosUUID,
+		Provider: "openid",
+		Claims: map[string]interface{}{
+			"sub":       kratosUUID,
+			"u1_sso_id": u1ID,
+			"email":     "alice@canonical.com",
+		},
+	}
+	if err := spoofedOpenID.ValidateIdentity(); err == nil {
+		t.Fatal("expected spoofed OpenID sub to fail ValidateIdentity")
+	}
+}

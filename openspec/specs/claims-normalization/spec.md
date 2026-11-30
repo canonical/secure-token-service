@@ -86,6 +86,21 @@ When authenticating via OIDC, the system SHALL extract standard claims (`sub`, `
 - **WHEN** an OIDC ID token provides only `sub` and verified `email` and omits `name`, tenancy, and U1SSO claims
 - **THEN** the system creates the session without error and omits absent optional claims from the session record
 
+### Requirement: Optional deterministic UUIDv5 subject coercion
+When `COERCE_NON_UUID_SUB` is `false` (default, production), STS SHALL emit OIDC `sub` verbatim and omit `sub` for OpenID 2.0 sessions. When `COERCE_NON_UUID_SUB` is `true` (e.g., Dex dev environments), STS SHALL preserve valid UUID OIDC `sub` values, coerce non-UUID OIDC `sub` values to `UUIDv5(SubjectNamespace, "oidc:<raw_sub>")`, and derive OpenID 2.0 `sub` and `UserID` from `UUIDv5(SubjectNamespace, "openid:<u1_sso_id>")`.
+
+#### Scenario: Default production behavior leaves OIDC sub verbatim and omits OpenID sub
+- **WHEN** `COERCE_NON_UUID_SUB` is `false` (default)
+- **THEN** OIDC sessions preserve the upstream `sub` verbatim and Ubuntu One OpenID 2.0 sessions omit `sub`
+
+#### Scenario: Enabled flag coerces non-UUID Dex sub while preserving Kratos UUID sub
+- **WHEN** `COERCE_NON_UUID_SUB` is `true` and an OIDC ID token provides a non-UUID `sub` (e.g., Dex base64 protobuf) or a valid UUIDv4 `sub` (Kratos)
+- **THEN** the non-UUID `sub` is deterministically coerced to `UUIDv5(SubjectNamespace, "oidc:<raw_sub>")` while the valid UUIDv4 `sub` is preserved verbatim
+
+#### Scenario: Enabled flag derives deterministic UUIDv5 sub for Ubuntu One OpenID 2.0
+- **WHEN** `COERCE_NON_UUID_SUB` is `true` and a user authenticates via Ubuntu One OpenID 2.0 with short `u1_sso_id` `"Xb6LTdm"`
+- **THEN** `Session.UserID` and JWT `sub` are set to `UUIDv5(SubjectNamespace, "openid:Xb6LTdm")` while `u1_sso_id: "Xb6LTdm"` and `email` remain populated
+
 ### Requirement: Unified session expiration across providers
 Both OIDC and OpenID 2.0 authentication callbacks SHALL set the session record `expires_at` timestamp from the configured session lifetime (`SESSION_EXPIRY`), matching the session store TTL and `session_id` cookie expiration. Session extension commands SHALL update `expires_at` to match the extended store TTL.
 

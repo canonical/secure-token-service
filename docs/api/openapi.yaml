@@ -747,7 +747,7 @@ components:
       properties:
         id:
           type: string
-          description: Primary user identifier matching internal JWT sub (OIDC sub; omitted for OpenID 2.0 sessions)
+          description: Primary user identifier matching internal JWT sub (OIDC sub; omitted for OpenID 2.0 unless COERCE_NON_UUID_SUB=true)
           example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
         email:
           type: string
