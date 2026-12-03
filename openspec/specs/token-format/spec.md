@@ -14,11 +14,11 @@ The system SHALL define the internal JWT payload schema in [`api/proto/v1/token.
 - **THEN** downstream services unmarshal the decoded JWT JSON payload into `sts.v1.TokenClaims` via `protojson.UnmarshalOptions{DiscardUnknown: true}`, tolerating future additive claims
 
 #### Scenario: M2M JWT conforms to TokenClaims with client_id discriminator
-- **WHEN** `ExchangeToken` exchanges a valid Ory Hydra client credentials token without an upstream `email`
-- **THEN** the minted JWT conforms to `sts.v1.TokenClaims` with `sub: <client_id>` and `client_id: <client_id>` while omitting `email`, `name`, `tenant`, `groups`, and `u1_sso_id`
+- **WHEN** `ExchangeToken` exchanges a valid Ory Hydra client credentials token for `backup-worker-daemon`
+- **THEN** the minted JWT conforms to `sts.v1.TokenClaims` with `sub: "backup-worker-daemon"`, `client_id: "backup-worker-daemon"`, and `email: "backup-worker-daemon@serviceaccount.local"` while omitting `name`, `tenant`, `groups`, and `u1_sso_id`
 
 ### Requirement: Strict omission of absent claims without synthesis
-When minting an internal JWT via `ExchangeSession` or `ExchangeToken`, the system SHALL omit every unset string claim and empty `groups` list rather than synthesizing placeholder values, deterministic UUIDs, or synthetic `@serviceaccount.local` emails. `sub` SHALL be omitted on OpenID 2.0 sessions; `email` SHALL be omitted on M2M tokens when absent upstream; `u1_sso_id` SHALL be omitted when absent.
+When minting an internal JWT via `ExchangeSession` or `ExchangeToken`, the system SHALL omit every unset string claim and empty `groups` list rather than synthesizing deterministic UUIDs or placeholder profile values. `sub` SHALL be omitted on OpenID 2.0 sessions; `u1_sso_id` SHALL be omitted when absent; `ExchangeToken` sets `email` to `<client_id>@serviceaccount.local` for downstream compatibility.
 
 #### Scenario: Ubuntu One OpenID 2.0 JWT omits sub and unmapped attributes
 - **WHEN** `ExchangeSession` mints a JWT for an Ubuntu One OpenID 2.0 session
@@ -42,7 +42,7 @@ Each human session and minted internal JWT SHALL carry at most a single `tenant`
 - **THEN** the minted JWT omits the `groups` key rather than emitting an empty array
 
 ### Requirement: Unified human and machine token contract
-Both `ExchangeSession` and `ExchangeToken` SHALL mint ES256 JWTs through `sts.v1.TokenClaims` with registered claim precedence enforced by `KeyManager.MintToken` (`client_id` present distinguishes M2M from human tokens). Breaking change: `given_name`, `family_name`, `nickname`, `preferred_username`, `idp_provider`, and synthetic M2M emails are removed, and invalid sessions fail closed with `Unauthenticated`.
+Both `ExchangeSession` and `ExchangeToken` SHALL mint ES256 JWTs through `sts.v1.TokenClaims` with registered claim precedence enforced by `KeyManager.MintToken` (`client_id` present distinguishes M2M from human tokens). Breaking change: `given_name`, `family_name`, `nickname`, `preferred_username`, and `idp_provider` are omitted from normalized JWT claims, and invalid sessions fail closed with `Unauthenticated`.
 
 #### Scenario: Registered claims cannot be overwritten by session claims
 - **WHEN** `KeyManager.MintToken` mints a token with custom claims containing `iss`, `sub`, `aud`, `iat`, or `exp`

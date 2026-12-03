@@ -212,9 +212,7 @@ func (s *Server) ExchangeToken(ctx context.Context, req *stsv1.ExchangeTokenRequ
 	tc := &stsv1.TokenClaims{
 		Sub:      clientID,
 		ClientId: clientID,
-	}
-	if emailVal, ok := vt.Claims["email"].(string); ok {
-		tc.Email = strings.TrimSpace(emailVal)
+		Email:    fmt.Sprintf("%s@serviceaccount.local", clientID),
 	}
 	claims := tc.ToMapClaims()
 

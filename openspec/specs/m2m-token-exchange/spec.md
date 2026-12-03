@@ -61,15 +61,11 @@ The system SHALL reject any upstream token with less than 60 seconds of remainin
 - **THEN** `expires_in` in the response is 180
 
 ### Requirement: Machine Subject and Claims Translation
-Breaking change from synthetic M2M emails: the system SHALL translate upstream machine claims into `sts.v1.TokenClaims` with `sub` and `client_id` set to the machine identifier (`client_id` or `sub`), and `email` populated only when present in the upstream token (omitted when absent). The identifier MUST be non-empty, `<= 256` printable non-control characters, or else STS SHALL reject the request with `InvalidArgument` (3).
+The system SHALL translate upstream machine claims into `sts.v1.TokenClaims` with `sub` and `client_id` set to the machine identifier (`client_id` or `sub`), and `email` set to `<client_id>@serviceaccount.local`. The extracted identifier MUST be non-empty, at most 256 characters, and contain only printable non-control characters (no ASCII control characters or newlines), or else STS SHALL reject the request with gRPC status `InvalidArgument` (3).
 
-#### Scenario: Machine client identity mapped to sub and client_id with absent email omitted
-- **WHEN** a valid upstream token with client identifier `backup-worker-daemon` and no `email` claim is exchanged
-- **THEN** the minted internal STS JWT sets `sub` and `client_id` to `backup-worker-daemon`, includes configured `iss` and `aud`, and omits `email`
-
-#### Scenario: Upstream machine token email forwarded when present
-- **WHEN** a valid upstream token with client identifier `ci-bot` and `email: "ci-bot@canonical.com"` is exchanged
-- **THEN** the minted internal STS JWT sets `sub` and `client_id` to `ci-bot` and `email` to `"ci-bot@canonical.com"`
+#### Scenario: Machine client identity mapped to TokenClaims with synthetic email
+- **WHEN** a valid upstream token with client identifier `backup-worker-daemon` is exchanged
+- **THEN** the minted internal STS JWT sets `sub` and `client_id` to `backup-worker-daemon`, `email` to `backup-worker-daemon@serviceaccount.local`, and includes configured `iss` and `aud`
 
 #### Scenario: Invalid machine subject rejected
 - **WHEN** an upstream token contains a `client_id` or `sub` exceeding 256 characters or containing ASCII control characters/newlines

@@ -502,6 +502,7 @@ func TestExchangeToken_Success(t *testing.T) {
 	expectedClaims := map[string]interface{}{
 		"sub":       "client-app-1",
 		"client_id": "client-app-1",
+		"email":     "client-app-1@serviceaccount.local",
 	}
 
 	keyManager.EXPECT().
@@ -519,49 +520,6 @@ func TestExchangeToken_Success(t *testing.T) {
 	}
 	if resp.ExpiresIn != 1800 {
 		t.Errorf("expected expiresIn 1800, got %d", resp.ExpiresIn)
-	}
-}
-
-func TestExchangeToken_ForwardsEmailWhenPresentUpstream(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	ctx := context.Background()
-	cookieManager := NewMockCookieManager(ctrl)
-	sessionStore := NewMockSessionStore(ctrl)
-	keyManager := NewMockKeyManager(ctrl)
-	tokenVerifier := NewMockTokenVerifier(ctrl)
-
-	server := NewServer(sessionStore, keyManager, cookieManager, "test-issuer", "test-audience", 1800, nil, WithTokenVerifier(tokenVerifier))
-
-	tokenVerifier.EXPECT().
-		Verify(ctx, "upstream-with-email").
-		Return(&auth.VerifiedToken{
-			Subject:   "client-app-mail",
-			ClientID:  "client-app-mail",
-			ExpiresAt: time.Now().Add(3600 * time.Second),
-			Claims: map[string]interface{}{
-				"client_id": "client-app-mail",
-				"email":     "bot@canonical.com",
-			},
-		}, nil)
-
-	expectedClaims := map[string]interface{}{
-		"sub":       "client-app-mail",
-		"client_id": "client-app-mail",
-		"email":     "bot@canonical.com",
-	}
-
-	keyManager.EXPECT().
-		MintToken("client-app-mail", "test-issuer", "test-audience", 1800, expectedClaims).
-		Return("minted-sts-jwt-email", nil)
-
-	resp, err := server.ExchangeToken(ctx, &stsv1.ExchangeTokenRequest{Token: "upstream-with-email"})
-	if err != nil {
-		t.Fatalf("expected no error, got: %v", err)
-	}
-	if resp.AccessToken != "minted-sts-jwt-email" {
-		t.Errorf("expected access_token 'minted-sts-jwt-email', got %s", resp.AccessToken)
 	}
 }
 
@@ -596,8 +554,8 @@ func TestExchangeToken_ClampingApplied(t *testing.T) {
 			if expiry > 500 || expiry < 498 {
 				return "", fmt.Errorf("expected clamped expiry around 500s, got %d", expiry)
 			}
-			if _, exists := claims["email"]; exists {
-				return "", fmt.Errorf("expected email to be omitted when absent upstream, got %v", claims["email"])
+			if claims["email"] != "client-app-2@serviceaccount.local" {
+				return "", fmt.Errorf("expected synthetic email 'client-app-2@serviceaccount.local', got %v", claims["email"])
 			}
 			if claims["client_id"] != "client-app-2" {
 				return "", fmt.Errorf("expected client_id 'client-app-2', got %v", claims["client_id"])

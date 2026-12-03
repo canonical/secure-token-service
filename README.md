@@ -241,7 +241,7 @@ sequenceDiagram
 2. Client or API Gateway sends raw access token to `ExchangeToken` RPC
 3. STS validates token against preemptively cached upstream JWKS (RS256)
 4. STS validates expiration (rejects if remaining lifetime < 60s) and clamps internal TTL to upstream validity
-5. STS mints internal ES256 JWT (`sts.v1.TokenClaims`) with `sub: <client_id>` and `client_id: <client_id>` (`email` forwarded only if present upstream)
+5. STS mints internal ES256 JWT (`sts.v1.TokenClaims`) with `sub: <client_id>`, `client_id: <client_id>`, and synthetic `email: <client_id>@serviceaccount.local`
 6. Downstream microservices verify STS JWT using STS JWKS (`/.well-known/jwks.json`)
 
 **Usage with grpcurl**:
@@ -1159,7 +1159,7 @@ message ExchangeResponse {
 }
 ```
 
-**JWT Claims (`email` omitted unless present upstream)**:
+**JWT Claims**:
 ```json
 {
   "iss": "session-service",
@@ -1167,7 +1167,8 @@ message ExchangeResponse {
   "client_id": "client-id",
   "aud": "internal-services",
   "iat": 1728409400,
-  "exp": 1728410000
+  "exp": 1728410000,
+  "email": "client-id@serviceaccount.local"
 }
 ```
 
