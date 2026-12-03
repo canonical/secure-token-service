@@ -138,11 +138,9 @@ func TestExchangeSession_WithOpenIDClaims(t *testing.T) {
 		}, nil)
 
 	expectedClaims := map[string]interface{}{
-		"email":        "user@example.com",
-		"u1_sso_id":    "Xb6LTdm",
-		"nickname":     "testuser",
-		"name":         "Test User",
-		"idp_provider": "openid",
+		"email":     "user@example.com",
+		"u1_sso_id": "Xb6LTdm",
+		"name":      "Test User",
 	}
 	keyManager.EXPECT().
 		MintToken("", "test-issuer", "test-audience", 3600, expectedClaims).
@@ -166,49 +164,6 @@ func TestExchangeSession_WithOpenIDClaims(t *testing.T) {
 
 	if resp.ExpiresIn != 3600 {
 		t.Errorf("Expected expiry 3600, got: %d", resp.ExpiresIn)
-	}
-}
-
-func TestExchangeSession_WithCoercedOpenIDSub(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	ctx := context.Background()
-	cookieManager := NewMockCookieManager(ctrl)
-	sessionStore := NewMockSessionStore(ctrl)
-	keyManager := NewMockKeyManager(ctrl)
-	server := NewServer(sessionStore, keyManager, cookieManager, "test-issuer", "test-audience", 3600, nil)
-
-	derivedSub := session.DeriveSubUUID("openid", "Xb6LTdm")
-	cookieManager.EXPECT().Decode("session_id", "coerced-openid-cookie", gomock.Any()).Return("session-coerced-123", nil)
-	sessionStore.EXPECT().Get(ctx, "session-coerced-123").Return(&session.Session{
-		SessionID: "session-coerced-123",
-		UserID:    derivedSub,
-		Provider:  "openid",
-		Claims: map[string]interface{}{
-			"sub":          derivedSub,
-			"email":        "user@example.com",
-			"u1_sso_id":    "Xb6LTdm",
-			"idp_provider": "openid",
-		},
-	}, nil)
-
-	expectedClaims := map[string]interface{}{
-		"sub":          derivedSub,
-		"email":        "user@example.com",
-		"u1_sso_id":    "Xb6LTdm",
-		"idp_provider": "openid",
-	}
-	keyManager.EXPECT().
-		MintToken(derivedSub, "test-issuer", "test-audience", 3600, expectedClaims).
-		Return("mock-jwt-coerced-openid", nil)
-
-	resp, err := server.ExchangeSession(ctx, &stsv1.ExchangeRequest{SessionCookie: "coerced-openid-cookie"})
-	if err != nil {
-		t.Fatalf("Expected no error, got: %v", err)
-	}
-	if resp.AccessToken != "mock-jwt-coerced-openid" {
-		t.Errorf("Expected token 'mock-jwt-coerced-openid', got: %s", resp.AccessToken)
 	}
 }
 
@@ -239,21 +194,21 @@ func TestExchangeSession_WithOIDCProfileAndTenantClaims(t *testing.T) {
 				"u1_sso_id":    "Xb6LTdm",
 				"name":         "Alice Smith",
 				"given_name":   "Alice",
+				"family_name":  "Smith",
 				"tenant":       "canonical",
+				"groups":       []string{"admins", "platform"},
 				"idp_provider": "oidc",
 			},
 		}, nil)
 
 	expectedClaims := map[string]interface{}{
-		"sub":          "oidc-sub-1",
-		"email":        "alice@canonical.com",
-		"u1_sso_id":    "Xb6LTdm",
-		"name":         "Alice Smith",
-		"given_name":   "Alice",
-		"tenant":       "canonical",
-		"idp_provider": "oidc",
+		"sub":       "oidc-sub-1",
+		"email":     "alice@canonical.com",
+		"u1_sso_id": "Xb6LTdm",
+		"name":      "Alice Smith",
+		"tenant":    "canonical",
+		"groups":    []string{"admins", "platform"},
 	}
-
 	keyManager.EXPECT().
 		MintToken("oidc-sub-1", "test-issuer", "test-audience", 3600, expectedClaims).
 		Return("mock-jwt-token-oidc", nil)
@@ -300,10 +255,9 @@ func TestExchangeSession_OmitsEmailWhenNoEmailPresent(t *testing.T) {
 		}, nil)
 
 	expectedClaims := map[string]interface{}{
-		"sub":          "oidc-sub-999",
-		"email":        "alice@canonical.com",
-		"name":         "No U1 User",
-		"idp_provider": "oidc",
+		"sub":   "oidc-sub-999",
+		"email": "alice@canonical.com",
+		"name":  "No U1 User",
 	}
 
 	keyManager.EXPECT().
@@ -447,7 +401,6 @@ func TestExchangeSession_RejectsLegacyAndInconsistentSessions(t *testing.T) {
 	}
 }
 
-
 // TestRevokeUserSessions tests the RevokeUserSessions RPC method
 func TestRevokeUserSessions(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -549,8 +502,6 @@ func TestExchangeToken_Success(t *testing.T) {
 	expectedClaims := map[string]interface{}{
 		"sub":       "client-app-1",
 		"client_id": "client-app-1",
-		"email":     "client-app-1@serviceaccount.local",
-		"scope":     "read write",
 	}
 
 	keyManager.EXPECT().
@@ -568,6 +519,49 @@ func TestExchangeToken_Success(t *testing.T) {
 	}
 	if resp.ExpiresIn != 1800 {
 		t.Errorf("expected expiresIn 1800, got %d", resp.ExpiresIn)
+	}
+}
+
+func TestExchangeToken_ForwardsEmailWhenPresentUpstream(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx := context.Background()
+	cookieManager := NewMockCookieManager(ctrl)
+	sessionStore := NewMockSessionStore(ctrl)
+	keyManager := NewMockKeyManager(ctrl)
+	tokenVerifier := NewMockTokenVerifier(ctrl)
+
+	server := NewServer(sessionStore, keyManager, cookieManager, "test-issuer", "test-audience", 1800, nil, WithTokenVerifier(tokenVerifier))
+
+	tokenVerifier.EXPECT().
+		Verify(ctx, "upstream-with-email").
+		Return(&auth.VerifiedToken{
+			Subject:   "client-app-mail",
+			ClientID:  "client-app-mail",
+			ExpiresAt: time.Now().Add(3600 * time.Second),
+			Claims: map[string]interface{}{
+				"client_id": "client-app-mail",
+				"email":     "bot@canonical.com",
+			},
+		}, nil)
+
+	expectedClaims := map[string]interface{}{
+		"sub":       "client-app-mail",
+		"client_id": "client-app-mail",
+		"email":     "bot@canonical.com",
+	}
+
+	keyManager.EXPECT().
+		MintToken("client-app-mail", "test-issuer", "test-audience", 1800, expectedClaims).
+		Return("minted-sts-jwt-email", nil)
+
+	resp, err := server.ExchangeToken(ctx, &stsv1.ExchangeTokenRequest{Token: "upstream-with-email"})
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if resp.AccessToken != "minted-sts-jwt-email" {
+		t.Errorf("expected access_token 'minted-sts-jwt-email', got %s", resp.AccessToken)
 	}
 }
 
@@ -602,8 +596,11 @@ func TestExchangeToken_ClampingApplied(t *testing.T) {
 			if expiry > 500 || expiry < 498 {
 				return "", fmt.Errorf("expected clamped expiry around 500s, got %d", expiry)
 			}
-			if claims["email"] != "client-app-2@serviceaccount.local" {
-				return "", fmt.Errorf("expected synthetic email, got %v", claims["email"])
+			if _, exists := claims["email"]; exists {
+				return "", fmt.Errorf("expected email to be omitted when absent upstream, got %v", claims["email"])
+			}
+			if claims["client_id"] != "client-app-2" {
+				return "", fmt.Errorf("expected client_id 'client-app-2', got %v", claims["client_id"])
 			}
 			return "clamped-jwt", nil
 		})

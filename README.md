@@ -241,7 +241,7 @@ sequenceDiagram
 2. Client or API Gateway sends raw access token to `ExchangeToken` RPC
 3. STS validates token against preemptively cached upstream JWKS (RS256)
 4. STS validates expiration (rejects if remaining lifetime < 60s) and clamps internal TTL to upstream validity
-5. STS mints internal ES256 JWT with `sub: <client_id>` and synthetic `email: <client_id>@serviceaccount.local`
+5. STS mints internal ES256 JWT (`sts.v1.TokenClaims`) with `sub: <client_id>` and `client_id: <client_id>` (`email` forwarded only if present upstream)
 6. Downstream microservices verify STS JWT using STS JWKS (`/.well-known/jwks.json`)
 
 **Usage with grpcurl**:
@@ -378,9 +378,9 @@ CREATE INDEX hydra_jwk_kid_idx ON hydra_jwk USING GIN (keydata);
 | `OIDC_CLIENT_ID` | - | OAuth2 client ID |
 | `OIDC_CLIENT_SECRET` | - | OAuth2 client secret |
 | `OIDC_REDIRECT_URL` | `http://localhost:8080/auth/callback` | OAuth2 redirect URI |
-| `OIDC_TENANT_CLAIM` | `tenant` | OIDC ID token claim name mapped to normalized `tenant` claim |
-| `OIDC_U1_SSO_ID_CLAIM` | `u1_sso_id` | OIDC ID token claim name mapped to normalized `u1_sso_id` claim |
-| `COERCE_NON_UUID_SUB` | `false` | When `true` (dev/Dex), deterministically derives UUIDv5 `sub` for non-UUID OIDC `sub` claims and Ubuntu One OpenID 2.0 sessions (keep `false` in production so `sub` is Kratos ID) |
+| `OIDC_TENANT_CLAIM` | `tenant` | OIDC ID token claim name mapped to normalized single `tenant` claim |
+| `OIDC_GROUPS_CLAIM` | `groups` | OIDC ID token claim name mapped to normalized `groups` string array claim |
+| `OIDC_U1_SSO_ID_CLAIM` | `u1_sso_id` | OIDC ID token claim name mapped to normalized short `u1_sso_id` claim |
 | `UBUNTU_ONE_OPENID_URL` | `https://login.ubuntu.com/+openid` | Ubuntu One OpenID 2.0 endpoint |
 | `UBUNTU_ONE_REALM` | `http://localhost:8080` | OpenID trust realm matching service URL |
 | `ALLOWED_RETURN_TO_HOSTS` | - | Comma-separated list of additional trusted hosts allowed for `return_to` redirection |
@@ -1121,8 +1121,7 @@ message ExchangeResponse {
   int64 expires_in = 2;     // Seconds until expiration
 }
 ```
-
-**JWT Claims (OIDC session — `u1_sso_id` optional)**:
+**JWT Claims (defined in `api/proto/v1/token.proto` — `sts.v1.TokenClaims`)**:
 ```json
 {
   "iss": "session-service",
@@ -1131,12 +1130,15 @@ message ExchangeResponse {
   "iat": 1612137600,
   "exp": 1612141200,
   "email": "user@example.com",
-  "u1_sso_id": "Xb6LTdm",
-  "idp_provider": "oidc"
+  "name": "Alice Smith",
+  "tenant": "canonical",
+  "groups": ["admins"],
+  "u1_sso_id": "Xb6LTdm"
 }
 ```
 
-*(Ubuntu One OpenID 2.0 sessions omit `sub` and populate `email` and short `u1_sso_id` extracted from signed `openid.claimed_id`.)*
+*(Unset fields are omitted. Ubuntu One OpenID 2.0 sessions omit `sub` and populate `email` and short `u1_sso_id` extracted from signed `openid.claimed_id`.)*
+
 
 #### ExchangeToken
 
@@ -1157,15 +1159,15 @@ message ExchangeResponse {
 }
 ```
 
-**JWT Claims**:
+**JWT Claims (`email` omitted unless present upstream)**:
 ```json
 {
   "iss": "session-service",
   "sub": "client-id",
+  "client_id": "client-id",
   "aud": "internal-services",
   "iat": 1728409400,
-  "exp": 1728410000,
-  "email": "client-id@serviceaccount.local"
+  "exp": 1728410000
 }
 ```
 

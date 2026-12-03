@@ -20,7 +20,6 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
-	"github.com/canonical/secure-token-service/internal/auth/openid"
 	"github.com/canonical/secure-token-service/internal/constants"
 	"github.com/canonical/secure-token-service/internal/cookie"
 	"github.com/canonical/secure-token-service/internal/observability"
@@ -84,11 +83,10 @@ func WithU1SSOIDClaim(claim string) ServerOption {
 	}
 }
 
-// WithCoerceNonUUIDSub enables deterministic UUIDv5 derivation for non-UUID
-// OIDC sub claims (e.g. Dex) and Ubuntu One OpenID 2.0 subjects.
-func WithCoerceNonUUIDSub(enabled bool) ServerOption {
+// WithGroupsClaim sets the OIDC ID token claim name mapped to the normalized "groups" claim.
+func WithGroupsClaim(claim string) ServerOption {
 	return func(s *Server) {
-		s.coerceNonUUIDSub = enabled
+		s.groupsClaim = strings.TrimSpace(claim)
 	}
 }
 
@@ -101,8 +99,8 @@ type Server struct {
 	openIDProvider  OpenIDProvider
 	defaultProvider string
 	tenantClaim     string
+	groupsClaim     string
 	u1SSOIDClaim    string
-	coerceNonUUIDSub bool
 	sessionExpiry   time.Duration
 	observability   *observability.Observability
 	allowedHosts    []string
@@ -113,6 +111,7 @@ type Server struct {
 const (
 	defaultAuthProvider = "oidc"
 	defaultTenantClaim  = "tenant"
+	defaultGroupsClaim  = "groups"
 	defaultU1SSOIDClaim = "u1_sso_id"
 )
 
@@ -153,6 +152,7 @@ func NewServer(store session.Store, km KeyManager, cm AuthCookieManager, provide
 		oidcProvider:    provider,
 		defaultProvider: defaultAuthProvider,
 		tenantClaim:     defaultTenantClaim,
+		groupsClaim:     defaultGroupsClaim,
 		u1SSOIDClaim:    defaultU1SSOIDClaim,
 		observability:   obs,
 		csrfProtection:  csrf,
@@ -646,11 +646,6 @@ func (s *Server) handleOpenIDCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	normalizedClaims := claims.NormalizedClaims()
-	if s.coerceNonUUIDSub {
-		derivedSub := session.DeriveSubUUID("openid", userID)
-		userID = derivedSub
-		normalizedClaims["sub"] = derivedSub
-	}
 
 	s.logger(r.Context()).Info("OpenID authenticated user",
 		zap.String("user_id", userID),
@@ -956,6 +951,13 @@ func (s *Server) effectiveTenantClaim() string {
 	return defaultTenantClaim
 }
 
+func (s *Server) effectiveGroupsClaim() string {
+	if s.groupsClaim != "" {
+		return s.groupsClaim
+	}
+	return defaultGroupsClaim
+}
+
 func (s *Server) effectiveU1SSOIDClaim() string {
 	if s.u1SSOIDClaim != "" {
 		return s.u1SSOIDClaim
@@ -978,9 +980,6 @@ func (s *Server) normalizeOIDCClaims(ctx context.Context, raw map[string]interfa
 	claims := make(map[string]interface{})
 
 	sub := stringClaim(raw, "sub")
-	if s.coerceNonUUIDSub && sub != "" {
-		sub = session.CoerceSubToUUID("oidc", sub)
-	}
 	email := stringClaim(raw, "email")
 	// Verify email_verified before promoting email to normalized claims or
 	// allowing session creation.
@@ -1016,9 +1015,6 @@ func (s *Server) normalizeOIDCClaims(ctx context.Context, raw map[string]interfa
 	if name == "" && (givenName != "" || familyName != "") {
 		name = strings.TrimSpace(givenName + " " + familyName)
 	}
-	preferredUsername := stringClaim(raw, "preferred_username")
-	nickname := stringClaim(raw, "nickname")
-
 	if sub != "" {
 		claims["sub"] = sub
 	}
@@ -1027,15 +1023,6 @@ func (s *Server) normalizeOIDCClaims(ctx context.Context, raw map[string]interfa
 	}
 	if name != "" {
 		claims["name"] = name
-	}
-	if givenName != "" {
-		claims["given_name"] = givenName
-	}
-	if preferredUsername != "" {
-		claims["preferred_username"] = preferredUsername
-	}
-	if nickname != "" {
-		claims["nickname"] = nickname
 	}
 
 	tenantKey := s.effectiveTenantClaim()
@@ -1049,11 +1036,43 @@ func (s *Server) normalizeOIDCClaims(ctx context.Context, raw map[string]interfa
 		}
 	}
 
+	groupsKey := s.effectiveGroupsClaim()
+	if rawVal, exists := raw[groupsKey]; exists {
+		switch vals := rawVal.(type) {
+		case []string:
+			groups := make([]string, 0, len(vals))
+			for _, g := range vals {
+				if trimmed := strings.TrimSpace(g); trimmed != "" {
+					groups = append(groups, trimmed)
+				}
+			}
+			if len(groups) > 0 {
+				claims["groups"] = groups
+			}
+		case []interface{}:
+			groups := make([]string, 0, len(vals))
+			for _, item := range vals {
+				if g, ok := item.(string); ok {
+					if trimmed := strings.TrimSpace(g); trimmed != "" {
+						groups = append(groups, trimmed)
+					}
+				}
+			}
+			if len(groups) > 0 {
+				claims["groups"] = groups
+			}
+		default:
+			if rawVal != nil {
+				s.logger(ctx).Debug("ignoring non-list OIDC groups claim", zap.String("claim", groupsKey))
+			}
+		}
+	}
+
 	u1Key := s.effectiveU1SSOIDClaim()
 	if rawVal, exists := raw[u1Key]; exists {
 		if u1Str, ok := rawVal.(string); ok {
 			if trimmed := strings.TrimSpace(u1Str); trimmed != "" {
-				if openid.IsValidU1SSOID(trimmed) {
+				if session.IsValidU1SSOID(trimmed) {
 					claims["u1_sso_id"] = trimmed
 				} else {
 					s.logger(ctx).Warn("ignoring invalid OIDC u1_sso_id claim", zap.String("claim", u1Key))
@@ -1063,8 +1082,6 @@ func (s *Server) normalizeOIDCClaims(ctx context.Context, raw map[string]interfa
 			s.logger(ctx).Debug("ignoring non-string OIDC u1_sso_id claim", zap.String("claim", u1Key))
 		}
 	}
-
-	claims["idp_provider"] = "oidc"
 
 	// Resolve OIDC UserID strictly from `sub` while still requiring a verified
 	// `email`, failing closed with no fallback when either is absent.
@@ -1097,11 +1114,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 
 	isOpenID := strings.EqualFold(sess.Provider, "openid")
 	user := &meUser{}
-	if isOpenID {
-		if sub := stringClaim(sess.Claims, "sub"); sub != "" {
-			user.ID = sub
-		}
-	} else {
+	if !isOpenID {
 		user.ID = strings.TrimSpace(sess.UserID)
 	}
 	if email := stringClaim(sess.Claims, "email"); email != "" {

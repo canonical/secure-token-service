@@ -18,10 +18,6 @@ Breaking change: when a client calls `GET /auth/me` with a valid `session_id` co
 - **THEN** the system returns `200 OK` with `Content-Type: application/json` and `user` containing `u1_sso_id`, `email`, and `name`
 - **THEN** both `id` and `tenant` keys are omitted from `user`
 
-#### Scenario: Coerced OpenID session exposes derived UUID id alongside u1_sso_id
-- **WHEN** `COERCE_NON_UUID_SUB` is `true` and a browser sends `GET /auth/me` for an Ubuntu One OpenID 2.0 session with a derived UUIDv5 `sub`
-- **THEN** the system returns `200 OK` with `user.id` equal to the derived UUIDv5 `sub` and `user.u1_sso_id` set to the short U1SSO ID
-
 #### Scenario: Minimal OIDC session omits absent optional fields
 - **WHEN** a browser sends `GET /auth/me` with a valid OIDC session containing only `sub` and `email`
 - **THEN** the system returns `200 OK` with `authenticated: true` and `user` containing `id` and `email`
