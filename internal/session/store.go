@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/valkey-io/valkey-go"
 )
 
@@ -21,34 +20,6 @@ var ErrSessionNotFound = errors.New("session not found")
 
 // ErrInvalidSessionIdentity is returned when a stored session fails identity contract validation.
 var ErrInvalidSessionIdentity = errors.New("invalid session identity")
-
-// SubjectNamespace is the fixed RFC 4122 UUIDv5 namespace used to derive
-// deterministic UUID subjects when COERCE_NON_UUID_SUB is enabled.
-var SubjectNamespace = uuid.NewSHA1(uuid.NameSpaceDNS, []byte("sts.canonical.com"))
-
-// DeriveSubUUID deterministically derives an RFC 4122 UUIDv5 subject scoped by
-// provider ("oidc" or "openid") and raw identifier.
-func DeriveSubUUID(provider, rawID string) string {
-	p := strings.ToLower(strings.TrimSpace(provider))
-	id := strings.TrimSpace(rawID)
-	return uuid.NewSHA1(SubjectNamespace, []byte(p+":"+id)).String()
-}
-
-// CoerceSubToUUID returns rawID unchanged when provider is "oidc" and rawID is
-// already a valid UUID; otherwise it returns DeriveSubUUID(provider, rawID).
-func CoerceSubToUUID(provider, rawID string) string {
-	trimmed := strings.TrimSpace(rawID)
-	if trimmed == "" {
-		return ""
-	}
-	p := strings.ToLower(strings.TrimSpace(provider))
-	if p == "oidc" {
-		if parsed, err := uuid.Parse(trimmed); err == nil && len(trimmed) == 36 {
-			return parsed.String()
-		}
-	}
-	return DeriveSubUUID(p, trimmed)
-}
 
 // Session represents a user session with upstream tokens.
 type Session struct {
@@ -74,7 +45,10 @@ func trimmedClaim(claims map[string]interface{}, key string) string {
 	return strings.TrimSpace(val)
 }
 
-func isValidShortU1ID(id string) bool {
+// IsValidU1SSOID reports whether id is a valid short Ubuntu One SSO identifier
+// suitable for use as a normalized u1_sso_id claim and OpenFGA object identifier
+// (non-empty, <= 128 printable non-whitespace ASCII characters, containing no '/' or ':').
+func IsValidU1SSOID(id string) bool {
 	if id == "" || len(id) > 128 {
 		return false
 	}
@@ -107,27 +81,20 @@ func (s *Session) ValidateIdentity() error {
 		if trimmedClaim(s.Claims, "email") == "" {
 			return fmt.Errorf("%w: oidc session missing email claim", ErrInvalidSessionIdentity)
 		}
-		if u1 := trimmedClaim(s.Claims, "u1_sso_id"); u1 != "" && !isValidShortU1ID(u1) {
+		if u1 := trimmedClaim(s.Claims, "u1_sso_id"); u1 != "" && !IsValidU1SSOID(u1) {
 			return fmt.Errorf("%w: oidc session has invalid u1_sso_id", ErrInvalidSessionIdentity)
 		}
 		return nil
 	case "openid":
 		u1 := trimmedClaim(s.Claims, "u1_sso_id")
-		if u1 == "" || !isValidShortU1ID(u1) {
-			return fmt.Errorf("%w: openid session missing valid u1_sso_id", ErrInvalidSessionIdentity)
+		if u1 == "" || u1 != userID || !IsValidU1SSOID(u1) {
+			return fmt.Errorf("%w: openid session missing valid matching u1_sso_id", ErrInvalidSessionIdentity)
 		}
 		if trimmedClaim(s.Claims, "email") == "" {
 			return fmt.Errorf("%w: openid session missing email claim", ErrInvalidSessionIdentity)
 		}
-		sub := trimmedClaim(s.Claims, "sub")
-		if sub == "" {
-			if userID != u1 {
-				return fmt.Errorf("%w: openid session user_id does not match u1_sso_id", ErrInvalidSessionIdentity)
-			}
-			return nil
-		}
-		if expected := DeriveSubUUID("openid", u1); sub != expected || userID != expected {
-			return fmt.Errorf("%w: openid session sub does not match derived u1_sso_id uuid", ErrInvalidSessionIdentity)
+		if trimmedClaim(s.Claims, "sub") != "" {
+			return fmt.Errorf("%w: openid session must not carry a sub claim", ErrInvalidSessionIdentity)
 		}
 		return nil
 	default:

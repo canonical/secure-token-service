@@ -113,35 +113,18 @@ func (s *Server) ExchangeSession(ctx context.Context, req *stsv1.ExchangeRequest
 		return nil, status.Error(codes.Unauthenticated, "session requires re-authentication")
 	}
 
-	// Copy session claims, normalizing email and u1_sso_id (trimmed non-empty strings)
-	// and stripping legacy claimed_id. For OpenID 2.0 sessions, emit the derived UUID
-	// sub when present (validated by ValidateIdentity); otherwise omit "sub".
+	// Build canonical stsv1.TokenClaims from the validated session claims,
+	// omitting unset fields (including sub for OpenID 2.0) and stripping legacy claimed_id.
 	isOpenID := strings.EqualFold(sess.Provider, "openid")
-	claims := make(map[string]interface{})
-	for k, v := range sess.Claims {
-		if k == "claimed_id" {
-			continue
-		}
-		if k == "email" || k == "u1_sso_id" || k == "sub" {
-			if strVal, ok := v.(string); ok {
-				if trimmed := strings.TrimSpace(strVal); trimmed != "" {
-					claims[k] = trimmed
-				}
-			}
-			continue
-		}
-		claims[k] = v
-	}
-
+	tc := stsv1.TokenClaimsFromMap(sess.Claims)
 	subject := strings.TrimSpace(sess.UserID)
 	if isOpenID {
-		if subClaim, ok := claims["sub"].(string); ok && subClaim != "" {
-			subject = subClaim
-		} else {
-			delete(claims, "sub")
-			subject = ""
-		}
+		tc.Sub = ""
+		subject = ""
+	} else {
+		tc.Sub = subject
 	}
+	claims := tc.ToMapClaims()
 	// Mint internal JWT
 	token, err := s.keyManager.MintToken(
 		subject,
@@ -222,18 +205,18 @@ func (s *Server) ExchangeToken(ctx context.Context, req *stsv1.ExchangeTokenRequ
 		clampedExpiry = remainingSeconds
 	}
 
-	// Map machine claims: preserve claims, set sub: client_id, and synthetic email: client_id@serviceaccount.local
-	claims := make(map[string]interface{})
-	for k, v := range vt.Claims {
-		claims[k] = v
-	}
-
 	clientID := vt.ClientID
 	if clientID == "" {
 		clientID = vt.Subject
 	}
-	claims["sub"] = clientID
-	claims["email"] = fmt.Sprintf("%s@serviceaccount.local", clientID)
+	tc := &stsv1.TokenClaims{
+		Sub:      clientID,
+		ClientId: clientID,
+	}
+	if emailVal, ok := vt.Claims["email"].(string); ok {
+		tc.Email = strings.TrimSpace(emailVal)
+	}
+	claims := tc.ToMapClaims()
 
 	// Mint internal JWT
 	token, err := s.keyManager.MintToken(

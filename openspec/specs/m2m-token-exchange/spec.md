@@ -61,21 +61,27 @@ The system SHALL reject any upstream token with less than 60 seconds of remainin
 - **THEN** `expires_in` in the response is 180
 
 ### Requirement: Machine Subject and Claims Translation
-The system SHALL translate upstream machine claims into the internal STS JWT schema with `sub` set to the machine identifier (`client_id` or `sub`) and `email` set to `<client_id>@serviceaccount.local`. The extracted identifier MUST be non-empty, at most 256 characters, and contain only printable non-control characters (no ASCII control characters or newlines), or else STS SHALL reject the request with gRPC status `InvalidArgument` (3).
+Breaking change from synthetic M2M emails: the system SHALL translate upstream machine claims into `sts.v1.TokenClaims` with `sub` and `client_id` set to the machine identifier (`client_id` or `sub`), and `email` populated only when present in the upstream token (omitted when absent). The identifier MUST be non-empty, `<= 256` printable non-control characters, or else STS SHALL reject the request with `InvalidArgument` (3).
 
-#### Scenario: Machine client identity mapped to sub and synthetic email
-- **WHEN** a valid upstream token with client identifier `backup-worker-daemon` is exchanged
-- **THEN** the minted internal STS JWT has `sub` set to `backup-worker-daemon`
-- **THEN** the minted internal STS JWT has `email` set to `backup-worker-daemon@serviceaccount.local`
-- **THEN** the minted internal STS JWT contains the configured STS issuer (`iss`) and audience (`aud`)
+#### Scenario: Machine client identity mapped to sub and client_id with absent email omitted
+- **WHEN** a valid upstream token with client identifier `backup-worker-daemon` and no `email` claim is exchanged
+- **THEN** the minted internal STS JWT sets `sub` and `client_id` to `backup-worker-daemon`, includes configured `iss` and `aud`, and omits `email`
+
+#### Scenario: Upstream machine token email forwarded when present
+- **WHEN** a valid upstream token with client identifier `ci-bot` and `email: "ci-bot@canonical.com"` is exchanged
+- **THEN** the minted internal STS JWT sets `sub` and `client_id` to `ci-bot` and `email` to `"ci-bot@canonical.com"`
 
 #### Scenario: Invalid machine subject rejected
 - **WHEN** an upstream token contains a `client_id` or `sub` exceeding 256 characters or containing ASCII control characters/newlines
 - **THEN** STS rejects the call with gRPC status `InvalidArgument` (3)
 
-### Requirement: Backward Compatibility Preservation
-The introduction of `ExchangeToken` SHALL NOT alter or degrade existing session exchange (`ExchangeSession`) or user session revocation (`RevokeUserSessions`) endpoints. Existing clients using session cookies SHALL experience no behavioral changes.
+### Requirement: Session Exchange Contract Compatibility
+`ExchangeToken` SHALL coexist with `ExchangeSession` and `RevokeUserSessions` without altering M2M behavior. Breaking change from email-keyed sessions: `ExchangeSession` and `RevokeUserSessions` follow the provider-specific session identity contract (`Session.ValidateIdentity()`), where OIDC keys on `sub`, OpenID 2.0 keys on short `u1_sso_id` and omits `sub`, and legacy or inconsistent sessions fail closed with `Unauthenticated`.
 
-#### Scenario: Existing ExchangeSession requests execute normally
-- **WHEN** a client calls `ExchangeSession` with a valid session cookie
-- **THEN** STS exchanges the session cookie and returns an internal JWT with human user claims as before
+#### Scenario: Compliant ExchangeSession and ExchangeToken requests execute side by side
+- **WHEN** a client calls `ExchangeSession` with a valid cookie for a compliant session alongside `ExchangeToken` M2M calls
+- **THEN** both RPCs mint ES256 internal JWTs conforming to `sts.v1.TokenClaims`
+
+#### Scenario: Legacy email-keyed session rejected on ExchangeSession
+- **WHEN** `ExchangeSession` is invoked for a legacy claimless or email-keyed session failing `Session.ValidateIdentity()`
+- **THEN** the system rejects the exchange with gRPC `Unauthenticated` (16) requiring re-authentication

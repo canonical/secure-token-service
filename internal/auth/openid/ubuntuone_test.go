@@ -214,17 +214,13 @@ func TestVerifyCallback_Success(t *testing.T) {
 	if norm["u1_sso_id"] != "user123" {
 		t.Errorf("norm[u1_sso_id]: got %v, want user123", norm["u1_sso_id"])
 	}
-	if _, hasLegacy := norm["claimed_id"]; hasLegacy {
-		t.Errorf("norm[claimed_id]: expected legacy claimed_id claim to be omitted, got %v", norm["claimed_id"])
-	}
-	if norm["nickname"] != "alice" {
-		t.Errorf("norm[nickname]: got %v, want alice", norm["nickname"])
+	for _, omitted := range []string{"claimed_id", "nickname", "preferred_username", "given_name", "family_name", "idp_provider", "sub"} {
+		if _, exists := norm[omitted]; exists {
+			t.Errorf("norm[%s]: expected claim to be omitted, got %v", omitted, norm[omitted])
+		}
 	}
 	if norm["name"] != "Alice Smith" {
 		t.Errorf("norm[name]: got %v, want Alice Smith", norm["name"])
-	}
-	if norm["idp_provider"] != "openid" {
-		t.Errorf("norm[idp_provider]: got %v, want openid", norm["idp_provider"])
 	}
 }
 
@@ -331,11 +327,10 @@ func TestVerifyCallback_SREGResponse(t *testing.T) {
 	if norm["u1_sso_id"] != "Xb6LTdm" {
 		t.Errorf("norm[u1_sso_id]: got %v, want Xb6LTdm", norm["u1_sso_id"])
 	}
-	if _, hasLegacy := norm["claimed_id"]; hasLegacy {
-		t.Errorf("norm[claimed_id]: expected legacy claimed_id claim to be omitted, got %v", norm["claimed_id"])
-	}
-	if norm["idp_provider"] != "openid" {
-		t.Errorf("norm[idp_provider]: got %v, want openid", norm["idp_provider"])
+	for _, omitted := range []string{"claimed_id", "nickname", "preferred_username", "idp_provider", "sub"} {
+		if _, exists := norm[omitted]; exists {
+			t.Errorf("norm[%s]: expected claim to be omitted, got %v", omitted, norm[omitted])
+		}
 	}
 }
 
@@ -887,8 +882,11 @@ func TestExtractClaims_SignedOnlyAndNoUnsignedFallback(t *testing.T) {
 	}
 
 	norm := claims.NormalizedClaims()
-	if norm["given_name"] != "Alice" {
-		t.Errorf("NormalizedClaims[given_name] = %v, want Alice", norm["given_name"])
+	if norm["name"] != "Alice" {
+		t.Errorf("NormalizedClaims[name] = %v, want Alice", norm["name"])
+	}
+	if _, hasGiven := norm["given_name"]; hasGiven {
+		t.Errorf("expected given_name to be omitted from NormalizedClaims, got %v", norm["given_name"])
 	}
 	if _, hasTenant := norm["tenant"]; hasTenant {
 		t.Errorf("unexpected tenant in OpenID NormalizedClaims: %v", norm["tenant"])

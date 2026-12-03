@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/canonical/secure-token-service/internal/session"
 )
 
 const (
@@ -86,28 +88,13 @@ type HTTPClient interface {
 
 // Claims holds extracted identity claims from an OpenID 2.0 assertion.
 type Claims struct {
-	Email     string                 `json:"email,omitempty"`
-	Nickname  string                 `json:"nickname,omitempty"`
-	FullName  string                 `json:"name,omitempty"`
-	GivenName string                 `json:"given_name,omitempty"`
-	ClaimedID string                 `json:"claimed_id,omitempty"`
-	Raw       map[string]interface{} `json:"raw,omitempty"`
-}
-
-// IsValidU1SSOID reports whether id is a valid short Ubuntu One SSO identifier
-// suitable for use as a normalized u1_sso_id claim and OpenFGA object identifier
-// (non-empty, <= 128 printable non-whitespace ASCII characters, containing no '/' or ':').
-func IsValidU1SSOID(id string) bool {
-	if id == "" || len(id) > 128 {
-		return false
-	}
-	for i := range len(id) {
-		c := id[i]
-		if c <= 0x20 || c >= 0x7f || c == '/' || c == ':' {
-			return false
-		}
-	}
-	return true
+	Email      string                 `json:"email,omitempty"`
+	Nickname   string                 `json:"nickname,omitempty"`
+	FullName   string                 `json:"name,omitempty"`
+	GivenName  string                 `json:"given_name,omitempty"`
+	FamilyName string                 `json:"family_name,omitempty"`
+	ClaimedID  string                 `json:"claimed_id,omitempty"`
+	Raw        map[string]interface{} `json:"raw,omitempty"`
 }
 
 // ExtractU1SSOID extracts and validates the short Ubuntu One SSO identifier from
@@ -126,7 +113,7 @@ func ExtractU1SSOID(claimedID string) (string, error) {
 		return "", errors.New("claimed_id missing /+id/ prefix in OpenID response")
 	}
 	shortID := strings.TrimPrefix(u.Path, idPrefix)
-	if !IsValidU1SSOID(shortID) {
+	if !session.IsValidU1SSOID(shortID) {
 		return "", errors.New("invalid u1_sso_id in OpenID claimed_id")
 	}
 	return shortID, nil
@@ -158,20 +145,12 @@ func (c *Claims) NormalizedClaims() map[string]interface{} {
 	if email := strings.TrimSpace(c.Email); email != "" {
 		m["email"] = email
 	}
-	if c.Nickname != "" {
-		m["nickname"] = c.Nickname
-		m["preferred_username"] = c.Nickname
-	}
-	if c.FullName != "" {
-		m["name"] = c.FullName
-	}
-	if c.GivenName != "" {
-		m["given_name"] = c.GivenName
+	if name := strings.TrimSpace(c.FullName); name != "" {
+		m["name"] = name
 	}
 	if u1ID, err := c.U1SSOID(); err == nil {
 		m["u1_sso_id"] = u1ID
 	}
-	m["idp_provider"] = "openid"
 	return m
 }
 
@@ -516,14 +495,12 @@ func ExtractClaims(q url.Values) *Claims {
 		"http://axschema.org/namePerson/first",
 		"http://schema.openid.net/namePerson/first",
 	)
-	if claims.FullName == "" {
-		last := findAttr("last_name",
-			"http://axschema.org/namePerson/last",
-			"http://schema.openid.net/namePerson/last",
-		)
-		if claims.GivenName != "" || last != "" {
-			claims.FullName = strings.TrimSpace(claims.GivenName + " " + last)
-		}
+	claims.FamilyName = findAttr("last_name",
+		"http://axschema.org/namePerson/last",
+		"http://schema.openid.net/namePerson/last",
+	)
+	if claims.FullName == "" && (claims.GivenName != "" || claims.FamilyName != "") {
+		claims.FullName = strings.TrimSpace(claims.GivenName + " " + claims.FamilyName)
 	}
 
 	return claims

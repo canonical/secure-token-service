@@ -143,7 +143,7 @@ func TestExchangeToken_EndToEndIntegration(t *testing.T) {
 		return signed
 	}
 
-	t.Run("successful exchange with clamped TTL and synthetic email", func(t *testing.T) {
+	t.Run("successful exchange with clamped TTL and omitted absent email", func(t *testing.T) {
 		// Upstream token valid for 500 seconds (< 3600s configured expiry)
 		upstreamToken := mintHydraToken("client-app-xyz", time.Now().Add(500*time.Second), rsaKey, "hydra-key-1")
 
@@ -180,8 +180,11 @@ func TestExchangeToken_EndToEndIntegration(t *testing.T) {
 		if sub, _ := claims["sub"].(string); sub != "client-app-xyz" {
 			t.Errorf("expected sub 'client-app-xyz', got '%v'", sub)
 		}
-		if email, _ := claims["email"].(string); email != "client-app-xyz@serviceaccount.local" {
-			t.Errorf("expected synthetic email 'client-app-xyz@serviceaccount.local', got '%v'", email)
+		if cid, _ := claims["client_id"].(string); cid != "client-app-xyz" {
+			t.Errorf("expected client_id 'client-app-xyz', got '%v'", cid)
+		}
+		if _, exists := claims["email"]; exists {
+			t.Errorf("expected email to be omitted when upstream M2M token has no email, got '%v'", claims["email"])
 		}
 		if iss, _ := claims["iss"].(string); iss != "https://sts.example.com" {
 			t.Errorf("expected iss 'https://sts.example.com', got '%v'", iss)

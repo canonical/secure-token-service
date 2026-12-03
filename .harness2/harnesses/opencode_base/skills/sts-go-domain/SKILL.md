@@ -24,7 +24,7 @@ Use this skill when authoring or verifying OpenSpec specifications, designs, tas
     - Verifies upstream signatures against preemptively cached Hydra JWKS (`HydraTokenVerifier` in `internal/auth/hydra.go` using `lestrrat-go/jwx/v2/jwk.Cache` and `Close() error` lifecycle cleanup).
     - Enforces 5-second clock skew tolerance (`5 * time.Second`) and rejects tokens with `< 60s` remaining lifetime (`ErrTokenExpiringSoon`) with `codes.Unauthenticated`.
     - Clamps minted internal token TTL to `min(configured_expiry, remaining_upstream_validity)`.
-    - Maps machine identity to `sub: <client_id>` and synthetic email `<client_id>@serviceaccount.local` (validating printable non-control characters `<= 256` chars).
+    - Maps machine identity into `sts.v1.TokenClaims` with `sub: <client_id>`, `client_id: <client_id>`, and `email` forwarded only when present upstream (validating printable non-control characters `<= 256` chars).
 
 ## 2. Build, Packaging & Release Gate Invariants (`artifact-security-gate` & `multi-arch-artifacts`)
 

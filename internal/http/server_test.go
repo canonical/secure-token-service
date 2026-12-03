@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -1419,54 +1420,6 @@ func TestHandleOpenIDCallback(t *testing.T) {
 		}
 	})
 
-	t.Run("CoerceNonUUIDSub enabled derives deterministic UUIDv5 sub and UserID", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-
-		cookieManager := NewMockAuthCookieManager(ctrl)
-		openIDProvider := NewMockOpenIDProvider(ctrl)
-		store := NewMockStore(ctrl)
-
-		server := NewServer(store, nil, cookieManager, nil, nil, WithOpenIDProvider(openIDProvider), WithCoerceNonUUIDSub(true))
-
-		cookieManager.EXPECT().
-			GetAuthState(gomock.Any()).
-			Return(&cookie.AuthState{State: "mock-openid-state", ReturnTo: "/dashboard", Provider: "openid"}, nil)
-		cookieManager.EXPECT().ClearAuthState(gomock.Any(), gomock.Any())
-
-		openIDProvider.EXPECT().
-			VerifyCallback(gomock.Any(), gomock.Any(), gomock.Any()).
-			Return(&openid.Claims{
-				ClaimedID: "https://login.ubuntu.com/+id/user123",
-				Email:     "testuser@example.com",
-				FullName:  "Test User",
-			}, nil)
-
-		wantSub := session.DeriveSubUUID("openid", "user123")
-		store.EXPECT().
-			Set(gomock.Any(), gomock.Cond(func(x any) bool {
-				s, ok := x.(*session.Session)
-				if !ok {
-					return false
-				}
-				return s.UserID == wantSub &&
-					s.Provider == "openid" &&
-					s.Claims["sub"] == wantSub &&
-					s.Claims["u1_sso_id"] == "user123" &&
-					s.Claims["email"] == "testuser@example.com"
-			})).
-			Return(nil)
-		cookieManager.EXPECT().SetSessionCookie(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-
-		req := httptest.NewRequest(http.MethodGet, "/auth/openid/callback?state=mock-openid-state&openid.mode=id_res", nil)
-		w := httptest.NewRecorder()
-		server.Router().ServeHTTP(w, req)
-
-		if w.Code != http.StatusFound {
-			t.Errorf("Expected status 302, got %d", w.Code)
-		}
-	})
-
 	t.Run("Invalid return_to in state falls back to /", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
@@ -1711,13 +1664,13 @@ func TestHandleSessions(t *testing.T) {
 			ExpiresAt:    now.Add(50 * time.Minute),
 		}
 		sessB := &session.Session{
-			SessionID:    "sess-b",
-			UserID:       "oidc-sub-alice",
-			Provider:     "oidc",
-			AccessToken:  "other-secret-token",
-			Claims:       map[string]interface{}{"sub": "oidc-sub-alice", "email": "alice@canonical.com"},
-			CreatedAt:    now.Add(-30 * time.Minute),
-			ExpiresAt:    now.Add(30 * time.Minute),
+			SessionID:   "sess-b",
+			UserID:      "oidc-sub-alice",
+			Provider:    "oidc",
+			AccessToken: "other-secret-token",
+			Claims:      map[string]interface{}{"sub": "oidc-sub-alice", "email": "alice@canonical.com"},
+			CreatedAt:   now.Add(-30 * time.Minute),
+			ExpiresAt:   now.Add(30 * time.Minute),
 		}
 
 		cm.EXPECT().Decode("session_id", "encoded-a", gomock.Any()).Return("sess-a", nil)
@@ -2160,15 +2113,15 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 	tests := []struct {
 		name         string
 		tenantClaim  string
+		groupsClaim  string
 		u1SSOIDClaim string
-		coerceNonUUIDSub bool
 		rawClaims    map[string]interface{}
 		wantReject   bool
 		wantUserID   string
 		wantClaims   map[string]interface{}
 	}{
 		{
-			name:        "full OIDC profile, default tenant, and default u1_sso_id",
+			name:        "full OIDC profile, single tenant, default groups, and default u1_sso_id",
 			tenantClaim: "",
 			rawClaims: map[string]interface{}{
 				"sub":                "sub-123",
@@ -2176,24 +2129,25 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 				"u1_sso_id":          "alice123",
 				"name":               "Alice Smith",
 				"given_name":         "Alice",
+				"family_name":        "Smith",
 				"preferred_username": "alice",
 				"tenant":             "canonical",
+				"groups":             []interface{}{"admins", " platform ", ""},
 			},
 			wantUserID: "sub-123",
 			wantClaims: map[string]interface{}{
-				"sub":                "sub-123",
-				"email":              "alice@canonical.com",
-				"u1_sso_id":          "alice123",
-				"name":               "Alice Smith",
-				"given_name":         "Alice",
-				"preferred_username": "alice",
-				"tenant":             "canonical",
-				"idp_provider":       "oidc",
+				"sub":       "sub-123",
+				"email":     "alice@canonical.com",
+				"u1_sso_id": "alice123",
+				"name":      "Alice Smith",
+				"tenant":    "canonical",
+				"groups":    []string{"admins", "platform"},
 			},
 		},
 		{
-			name:         "custom tenant and u1_sso_id claims with given_name+family_name fallback",
+			name:         "custom tenant, groups, and u1_sso_id claims with given_name+family_name fallback",
 			tenantClaim:  "org",
+			groupsClaim:  "roles",
 			u1SSOIDClaim: "ubuntu_one_id",
 			rawClaims: map[string]interface{}{
 				"sub":           "sub-456",
@@ -2202,16 +2156,16 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 				"given_name":    "Bob",
 				"family_name":   "Jones",
 				"org":           "engineering",
+				"roles":         []string{"devs"},
 			},
 			wantUserID: "sub-456",
 			wantClaims: map[string]interface{}{
-				"sub":          "sub-456",
-				"email":        "bob@canonical.com",
-				"u1_sso_id":    "bob456",
-				"name":         "Bob Jones",
-				"given_name":   "Bob",
-				"tenant":       "engineering",
-				"idp_provider": "oidc",
+				"sub":       "sub-456",
+				"email":     "bob@canonical.com",
+				"u1_sso_id": "bob456",
+				"name":      "Bob Jones",
+				"tenant":    "engineering",
+				"groups":    []string{"devs"},
 			},
 		},
 		{
@@ -2225,9 +2179,8 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 			},
 			wantUserID: "sub-789",
 			wantClaims: map[string]interface{}{
-				"sub":          "sub-789",
-				"email":        "carol@canonical.com",
-				"idp_provider": "oidc",
+				"sub":   "sub-789",
+				"email": "carol@canonical.com",
 			},
 		},
 		{
@@ -2240,9 +2193,8 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 			},
 			wantUserID: "oidc-sub-str-true",
 			wantClaims: map[string]interface{}{
-				"sub":          "oidc-sub-str-true",
-				"email":        "dave@canonical.com",
-				"idp_provider": "oidc",
+				"sub":   "oidc-sub-str-true",
+				"email": "dave@canonical.com",
 			},
 		},
 		{
@@ -2301,31 +2253,17 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 			wantReject: true,
 		},
 		{
-			name:             "Dex non-UUID sub coerced to deterministic UUIDv5 when flag enabled",
-			coerceNonUUIDSub: true,
+			name:        "non-list groups and empty groups are omitted",
+			tenantClaim: "tenant",
 			rawClaims: map[string]interface{}{
-				"sub":   "CgcyMzEyNzM0EgVwbGFpbg",
-				"email": "dexuser@canonical.com",
+				"sub":    "sub-empty-groups",
+				"email":  "eve@canonical.com",
+				"groups": "not-a-list",
 			},
-			wantUserID: session.DeriveSubUUID("oidc", "CgcyMzEyNzM0EgVwbGFpbg"),
+			wantUserID: "sub-empty-groups",
 			wantClaims: map[string]interface{}{
-				"sub":          session.DeriveSubUUID("oidc", "CgcyMzEyNzM0EgVwbGFpbg"),
-				"email":        "dexuser@canonical.com",
-				"idp_provider": "oidc",
-			},
-		},
-		{
-			name:             "Kratos UUIDv4 sub preserved verbatim when flag enabled",
-			coerceNonUUIDSub: true,
-			rawClaims: map[string]interface{}{
-				"sub":   "a1b2c3d4-e5f6-4789-abcd-ef1234567890",
-				"email": "kratosuser@canonical.com",
-			},
-			wantUserID: "a1b2c3d4-e5f6-4789-abcd-ef1234567890",
-			wantClaims: map[string]interface{}{
-				"sub":          "a1b2c3d4-e5f6-4789-abcd-ef1234567890",
-				"email":        "kratosuser@canonical.com",
-				"idp_provider": "oidc",
+				"sub":   "sub-empty-groups",
+				"email": "eve@canonical.com",
 			},
 		},
 	}
@@ -2348,8 +2286,8 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 			if tc.u1SSOIDClaim != "" {
 				opts = append(opts, WithU1SSOIDClaim(tc.u1SSOIDClaim))
 			}
-			if tc.coerceNonUUIDSub {
-				opts = append(opts, WithCoerceNonUUIDSub(true))
+			if tc.groupsClaim != "" {
+				opts = append(opts, WithGroupsClaim(tc.groupsClaim))
 			}
 			server := NewServer(store, nil, cookieManager, oidcProvider, nil, opts...)
 
@@ -2406,7 +2344,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 				t.Fatalf("Claims = %#v, want %#v", saved.Claims, tc.wantClaims)
 			}
 			for k, wantV := range tc.wantClaims {
-				if saved.Claims[k] != wantV {
+				if !reflect.DeepEqual(saved.Claims[k], wantV) {
 					t.Errorf("Claims[%q] = %#v, want %#v", k, saved.Claims[k], wantV)
 				}
 			}
@@ -2529,49 +2467,6 @@ func TestHandleMe(t *testing.T) {
 		}
 		if _, exists := user["tenant"]; exists {
 			t.Errorf("expected tenant to be omitted, got %#v", user["tenant"])
-		}
-	})
-
-	t.Run("Coerced OpenID session exposes derived UUID id alongside u1_sso_id -> 200", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-
-		cookieManager := NewMockAuthCookieManager(ctrl)
-		store := NewMockStore(ctrl)
-		server := NewServer(store, nil, cookieManager, nil, nil)
-
-		derivedSub := session.DeriveSubUUID("openid", "Xb6LTdm")
-		cookieManager.EXPECT().Decode("session_id", "enc-cookie", gomock.Any()).Return("sess-coerced", nil)
-		store.EXPECT().Get(gomock.Any(), "sess-coerced").Return(&session.Session{
-			SessionID: "sess-coerced",
-			UserID:    derivedSub,
-			Provider:  "openid",
-			Claims: map[string]interface{}{
-				"sub":       derivedSub,
-				"email":     "u1@canonical.com",
-				"u1_sso_id": "Xb6LTdm",
-				"name":      "Ubuntu User",
-			},
-		}, nil)
-
-		req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
-		req.AddCookie(&http.Cookie{Name: "session_id", Value: "enc-cookie"})
-		w := httptest.NewRecorder()
-		server.Router().ServeHTTP(w, req)
-
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200", w.Code)
-		}
-		assertSecurityHeaders(t, w)
-
-		var body map[string]interface{}
-		_ = json.Unmarshal(w.Body.Bytes(), &body)
-		user := body["user"].(map[string]interface{})
-		if user["id"] != derivedSub {
-			t.Errorf("id = %v, want %s", user["id"], derivedSub)
-		}
-		if user["u1_sso_id"] != "Xb6LTdm" {
-			t.Errorf("u1_sso_id = %v, want Xb6LTdm", user["u1_sso_id"])
 		}
 	})
 
