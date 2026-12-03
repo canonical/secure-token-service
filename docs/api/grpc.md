@@ -77,17 +77,33 @@ Exchanges an opaque session cookie for a signed internal JWT containing user ide
 - `access_token` (string): ES256-signed internal JWT with user claims
 - `expires_in` (int64): Seconds until JWT expiration
 
-**JWT Claims Example**:
+**Canonical JWT Claims Schema**: [`api/proto/v1/token.proto`](../../api/proto/v1/token.proto) (`sts.v1.TokenClaims`). Unset claims are omitted; `iat` and `exp` are serialized as RFC 7519 JSON numbers; consumers MUST decode with `DiscardUnknown: true`.
+
+**JWT Claims Example (OIDC session — `u1_sso_id`, `name`, `tenant`, and `groups` omitted when absent)**:
 ```json
 {
-  "sub": "user-uuid-1234",
+  "sub": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "iss": "https://sts.example.com",
   "aud": "internal-services",
   "exp": 1234567890,
   "iat": 1234567800,
-  "jti": "jwt-uuid-5678",
-  "session_id": "session-uuid-abcd",
-  "email": "user@example.com"
+  "email": "user@example.com",
+  "name": "Alice Smith",
+  "tenant": "canonical",
+  "groups": ["admins"],
+  "u1_sso_id": "Xb6LTdm"
+}
+```
+
+**JWT Claims Example (Ubuntu One OpenID 2.0 session — `sub` omitted)**:
+```json
+{
+  "iss": "https://sts.example.com",
+  "aud": "internal-services",
+  "exp": 1234567890,
+  "iat": 1234567800,
+  "email": "user@example.com",
+  "u1_sso_id": "Xb6LTdm"
 }
 ```
 
@@ -95,11 +111,10 @@ Exchanges an opaque session cookie for a signed internal JWT containing user ide
 
 | gRPC Status | Condition | Description |
 |-------------|-----------|-------------|
-| `INVALID_ARGUMENT` | Missing or empty `session_cookie` | Request validation failed |
-| `UNAUTHENTICATED` | Invalid cookie format | Cookie decoding failed |
+| `INVALID_ARGUMENT` | Missing, empty, or invalid `session_cookie` | Request or AEAD cookie decoding failed |
 | `NOT_FOUND` | Session not found | Session doesn't exist or expired |
+| `UNAUTHENTICATED` | Invalid, legacy, or inconsistent session identity | Session failed `ValidateIdentity()` (`session requires re-authentication`) |
 | `INTERNAL` | JWT minting failed | Internal error creating JWT |
-
 ---
 
 ## ExchangeToken RPC
@@ -113,11 +128,11 @@ Exchanges an upstream IdP access token (issued via OAuth2 client credentials gra
 3. STS validates token signature against pre-cached upstream IdP JWKS (e.g. Hydra JWKS).
 4. STS validates token expiration and rejects tokens with less than 60 seconds of validity remaining (`Unauthenticated`).
 5. STS extracts machine client identity (`client_id` or `sub`).
-6. STS mints an internal ES256 JWT:
+6. STS mints an internal ES256 JWT (`sts.v1.TokenClaims`):
    - `sub`: `<client_id>`
-   - `email`: `<client_id>@serviceaccount.local` (synthetic email)
+   - `client_id`: `<client_id>`
+   - `email`: `<client_id>@serviceaccount.local`
    - `exp`: Clamped to `min(configured_sts_expiry, upstream_remaining_validity)`
-7. STS returns internal JWT and remaining TTL (`expires_in` seconds).
 
 ### Request
 ```json
@@ -145,12 +160,12 @@ Exchanges an upstream IdP access token (issued via OAuth2 client credentials gra
 ```json
 {
   "sub": "service-client-123",
+  "client_id": "service-client-123",
+  "email": "service-client-123@serviceaccount.local",
   "iss": "https://sts.example.com",
   "aud": "internal-services",
   "exp": 1728410000,
-  "iat": 1728409400,
-  "jti": "jwt-uuid-9876",
-  "email": "service-client-123@serviceaccount.local"
+  "iat": 1728409400
 }
 ```
 
@@ -163,6 +178,23 @@ Exchanges an upstream IdP access token (issued via OAuth2 client credentials gra
 | `UNAVAILABLE` | Upstream IdP JWKS endpoint unreachable or key set empty | Upstream service error |
 | `UNIMPLEMENTED` | Token verifier not configured on STS server | Service configuration error |
 | `INTERNAL` | Internal ES256 key manager failure | Server internal error |
+
+---
+
+## RevokeUserSessions RPC
+
+### Purpose
+Invalidates all active sessions indexed under a provider-specific `user_id` in Valkey.
+
+### Request
+```json
+{
+  "user_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+}
+```
+
+**Fields**:
+- `user_id` (string, required): Provider-specific session index key — the OIDC `sub` for OIDC sessions, or the short `u1_sso_id` (e.g., `Xb6LTdm`) for Ubuntu One OpenID 2.0 sessions. *(Breaking change from email-keyed revocation.)*
 
 ---
 
@@ -306,7 +338,7 @@ Upstream IdP public keys are fetched at STS startup and kept refreshed periodica
 1. **TLS**: Production deployments MUST use TLS for gRPC (mTLS recommended)
 2. **Network isolation**: gRPC port (9090) should be internal-only, not exposed to public internet
 3. **Minimum Expiration Clamping**: Upstream tokens with remaining validity under 60 seconds are rejected outright to prevent issuing tokens that expire mid-flight
-4. **Synthetic Identity**: Client credentials tokens are assigned a synthetic email `<client_id>@serviceaccount.local` for compatibility with internal services requiring an email claim
+4. **Synthetic Machine Email & Discriminator**: Client credentials tokens set `client_id` equal to `sub` and `email` to `<client_id>@serviceaccount.local` for compatibility with internal services requiring an `email` claim
 5. **Maximum Token Size**: Tokens exceeding 64 KB are rejected with `INVALID_ARGUMENT` to prevent memory exhaustion and DoS attacks
 6. **Machine Claim Validation**: Upstream `sub` and `client_id` claims must be non-empty strings, at most 256 characters, and free of control characters or newlines
 7. **Clock Skew Tolerance**: Upstream JWT verification tolerates up to 5 seconds of clock skew leeway

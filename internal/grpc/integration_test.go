@@ -180,6 +180,9 @@ func TestExchangeToken_EndToEndIntegration(t *testing.T) {
 		if sub, _ := claims["sub"].(string); sub != "client-app-xyz" {
 			t.Errorf("expected sub 'client-app-xyz', got '%v'", sub)
 		}
+		if cid, _ := claims["client_id"].(string); cid != "client-app-xyz" {
+			t.Errorf("expected client_id 'client-app-xyz', got '%v'", cid)
+		}
 		if email, _ := claims["email"].(string); email != "client-app-xyz@serviceaccount.local" {
 			t.Errorf("expected synthetic email 'client-app-xyz@serviceaccount.local', got '%v'", email)
 		}

@@ -1,0 +1,41 @@
+// Copyright 2026 Canonical Ltd.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+syntax = "proto3";
+
+package sts.v1;
+
+option go_package = "github.com/canonical/secure-token-service/api/proto/v1;stsv1";
+
+// TokenClaims defines the canonical payload schema for internal ES256 JWTs
+// minted by the Secure Token Service (ExchangeSession and ExchangeToken).
+//
+// Contract rules:
+// - Registered timestamps (iat, exp) are emitted as RFC 7519 JSON numbers
+//   (Unix seconds).
+// - Unset fields and empty slices are omitted from minted JWT payloads;
+//   `sub` is omitted on OpenID 2.0 sessions, `u1_sso_id` is omitted when
+//   absent, and `ExchangeToken` sets `email` to `<client_id>@serviceaccount.local`.
+// - `client_id` present indicates a machine-to-machine (ExchangeToken) JWT;
+//   human sessions carry `sub` (OIDC) or `u1_sso_id` (Ubuntu One OpenID 2.0).
+// - Each human session is bound to at most a single `tenant`.
+// - Schema evolution is additive: consumers MUST ignore unknown claims
+//   (e.g., `protojson.UnmarshalOptions{DiscardUnknown: true}`).
+message TokenClaims {
+  // Registered JWT claims (RFC 7519).
+  string iss = 1;
+  string sub = 2;
+  string aud = 3;
+  int64 iat = 4;
+  int64 exp = 5;
+
+  // Identity, profile, and authorization context.
+  string email = 10;
+  string name = 11;
+  string tenant = 20;
+  repeated string groups = 21;
+  string u1_sso_id = 31;
+
+  // Machine-to-machine discriminator (present on ExchangeToken JWTs).
+  string client_id = 40;
+}

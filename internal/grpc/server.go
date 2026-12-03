@@ -107,24 +107,27 @@ func (s *Server) ExchangeSession(ctx context.Context, req *stsv1.ExchangeRequest
 		return nil, status.Error(codes.NotFound, "session not found")
 	}
 
-	// Copy session claims, normalizing email: trimmed when a non-empty string,
-	// otherwise dropped so an unverified or malformed email is never re-exposed.
-	claims := make(map[string]interface{})
-	for k, v := range sess.Claims {
-		if k == "email" {
-			if emailVal, ok := v.(string); ok {
-				if trimmed := strings.TrimSpace(emailVal); trimmed != "" {
-					claims[k] = trimmed
-				}
-			}
-			continue
-		}
-		claims[k] = v
+	// Fail closed on malformed, legacy, or inconsistent session records.
+	if err := sess.ValidateIdentity(); err != nil {
+		s.logger(ctx).Warn("rejecting session with invalid identity contract", zap.Error(err))
+		return nil, status.Error(codes.Unauthenticated, "session requires re-authentication")
 	}
 
+	// Build canonical stsv1.TokenClaims from the validated session claims,
+	// omitting unset fields (including sub for OpenID 2.0) and stripping legacy claimed_id.
+	isOpenID := strings.EqualFold(sess.Provider, "openid")
+	tc := stsv1.TokenClaimsFromMap(sess.Claims)
+	subject := strings.TrimSpace(sess.UserID)
+	if isOpenID {
+		tc.Sub = ""
+		subject = ""
+	} else {
+		tc.Sub = subject
+	}
+	claims := tc.ToMapClaims()
 	// Mint internal JWT
 	token, err := s.keyManager.MintToken(
-		sess.UserID,
+		subject,
 		s.jwtIssuer,
 		s.jwtAudience,
 		s.jwtExpiry,
@@ -202,18 +205,16 @@ func (s *Server) ExchangeToken(ctx context.Context, req *stsv1.ExchangeTokenRequ
 		clampedExpiry = remainingSeconds
 	}
 
-	// Map machine claims: preserve claims, set sub: client_id, and synthetic email: client_id@serviceaccount.local
-	claims := make(map[string]interface{})
-	for k, v := range vt.Claims {
-		claims[k] = v
-	}
-
 	clientID := vt.ClientID
 	if clientID == "" {
 		clientID = vt.Subject
 	}
-	claims["sub"] = clientID
-	claims["email"] = fmt.Sprintf("%s@serviceaccount.local", clientID)
+	tc := &stsv1.TokenClaims{
+		Sub:      clientID,
+		ClientId: clientID,
+		Email:    fmt.Sprintf("%s@serviceaccount.local", clientID),
+	}
+	claims := tc.ToMapClaims()
 
 	// Mint internal JWT
 	token, err := s.keyManager.MintToken(
