@@ -43,6 +43,7 @@ checks:
       needles:
         - ExchangeToken
         - "65536"
+        - "@serviceaccount.local"
         - ClientId
         - codes.InvalidArgument
         - codes.Unauthenticated

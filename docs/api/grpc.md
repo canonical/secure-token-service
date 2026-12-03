@@ -131,7 +131,7 @@ Exchanges an upstream IdP access token (issued via OAuth2 client credentials gra
 6. STS mints an internal ES256 JWT (`sts.v1.TokenClaims`):
    - `sub`: `<client_id>`
    - `client_id`: `<client_id>`
-   - `email`: forwarded only if present in the upstream token (omitted otherwise)
+   - `email`: `<client_id>@serviceaccount.local`
    - `exp`: Clamped to `min(configured_sts_expiry, upstream_remaining_validity)`
 
 ### Request
@@ -156,11 +156,12 @@ Exchanges an upstream IdP access token (issued via OAuth2 client credentials gra
 - `access_token` (string): ES256-signed internal STS JWT
 - `expires_in` (int64): Seconds until internal JWT expires (clamped to upstream TTL)
 
-**Minted JWT Claims Example (`email` omitted unless present upstream)**:
+**Minted JWT Claims Example**:
 ```json
 {
   "sub": "service-client-123",
   "client_id": "service-client-123",
+  "email": "service-client-123@serviceaccount.local",
   "iss": "https://sts.example.com",
   "aud": "internal-services",
   "exp": 1728410000,
@@ -337,7 +338,7 @@ Upstream IdP public keys are fetched at STS startup and kept refreshed periodica
 1. **TLS**: Production deployments MUST use TLS for gRPC (mTLS recommended)
 2. **Network isolation**: gRPC port (9090) should be internal-only, not exposed to public internet
 3. **Minimum Expiration Clamping**: Upstream tokens with remaining validity under 60 seconds are rejected outright to prevent issuing tokens that expire mid-flight
-4. **Machine Principal Discriminator**: Client credentials tokens set `client_id` equal to `sub` and omit `email` unless explicitly present in the upstream token
+4. **Synthetic Machine Email & Discriminator**: Client credentials tokens set `client_id` equal to `sub` and `email` to `<client_id>@serviceaccount.local` for compatibility with internal services requiring an `email` claim
 5. **Maximum Token Size**: Tokens exceeding 64 KB are rejected with `INVALID_ARGUMENT` to prevent memory exhaustion and DoS attacks
 6. **Machine Claim Validation**: Upstream `sub` and `client_id` claims must be non-empty strings, at most 256 characters, and free of control characters or newlines
 7. **Clock Skew Tolerance**: Upstream JWT verification tolerates up to 5 seconds of clock skew leeway
