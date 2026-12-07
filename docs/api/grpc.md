@@ -98,7 +98,7 @@ Exchanges an opaque session cookie for a signed internal JWT containing user ide
 **JWT Claims Example (Ubuntu One OpenID 2.0 session — `sub` is deterministic UUIDv5 derived from `u1_sso_id`)**:
 ```json
 {
-  "sub": "c6f3e2a1-9b8d-5c4e-8f1a-2b3c4d5e6f70",
+  "sub": "19643e26-4cab-5c48-9ab8-a6df763ae977",
   "iss": "https://sts.example.com",
   "aud": "internal-services",
   "exp": 1234567890,
@@ -197,7 +197,7 @@ Invalidates all active sessions indexed under a provider-specific `user_id` in V
 ```
 
 **Fields**:
-- `user_id` (string, required): Provider-specific session index key — the OIDC `sub` for OIDC sessions, or the short `u1_sso_id` (e.g., `Xb6LTdm`) for Ubuntu One OpenID 2.0 sessions. *(Breaking change from email-keyed revocation.)*
+- `user_id` (string, required): Session index key matching JWT `sub` and `/auth/me` `user.id` — the upstream OIDC `sub` for OIDC sessions, or the deterministic UUIDv5 derived from short `u1_sso_id` (`session.DeriveSubUUID("openid", u1_sso_id)`) for Ubuntu One OpenID 2.0 sessions. *(Breaking change from email-keyed revocation.)*
 
 ---
 
@@ -343,7 +343,7 @@ Upstream IdP public keys are fetched at STS startup and kept refreshed periodica
 3. **Minimum Expiration Clamping**: Upstream tokens with remaining validity under 60 seconds are rejected outright to prevent issuing tokens that expire mid-flight
 4. **Synthetic Machine Email & Discriminator**: Client credentials tokens set `client_id` equal to `sub` and `email` to `<client_id>@serviceaccount.local` for compatibility with internal services requiring an `email` claim
 5. **Maximum Token Size**: Tokens exceeding 64 KB are rejected with `INVALID_ARGUMENT` to prevent memory exhaustion and DoS attacks
-6. **Machine Claim Validation**: Upstream `sub` and `client_id` claims must be non-empty strings, at most 256 characters, and free of control characters or newlines
+6. **Machine Claim Validation**: At least one of upstream `sub` or `client_id` must be present (if both are present they must match), and the identifier must be a non-empty string of at most 256 printable non-control characters without leading or trailing whitespace
 7. **Clock Skew Tolerance**: Upstream JWT verification tolerates up to 5 seconds of clock skew leeway
 
 ## References

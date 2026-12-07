@@ -82,8 +82,8 @@ func (s *Session) ValidateIdentity() error {
 		return ErrInvalidSessionIdentity
 	}
 	userID := strings.TrimSpace(s.UserID)
-	if userID == "" {
-		return fmt.Errorf("%w: empty user_id", ErrInvalidSessionIdentity)
+	if userID == "" || userID != s.UserID {
+		return fmt.Errorf("%w: empty or padded user_id", ErrInvalidSessionIdentity)
 	}
 	switch strings.ToLower(strings.TrimSpace(s.Provider)) {
 	case "oidc":

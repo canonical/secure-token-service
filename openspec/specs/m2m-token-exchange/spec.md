@@ -61,7 +61,7 @@ The system SHALL reject any upstream token with less than 60 seconds of remainin
 - **THEN** `expires_in` in the response is 180
 
 ### Requirement: Machine Subject and Claims Translation
-The system SHALL translate upstream machine claims into `sts.v1.TokenClaims` with `sub` and `client_id` set to the machine identifier (`client_id` or `sub`), `email` set to `<client_id>@serviceaccount.local`, and optional `scope` normalized from `scope` or `scp`. The identifier MUST be non-empty, `<= 256` printable non-control characters, or else STS SHALL reject the request with `InvalidArgument` (3).
+The system SHALL translate upstream machine claims into `sts.v1.TokenClaims` with `sub` and `client_id` set to the machine identifier (at least one of `client_id` or `sub` required; if both are present they MUST match), `email` set to `<client_id>@serviceaccount.local`, and optional `scope` from `scope` or `scp`. Identifiers MUST be `<= 256` printable non-control chars without leading/trailing whitespace, or else STS SHALL reject with `InvalidArgument` (3).
 
 #### Scenario: Machine client identity mapped to TokenClaims with synthetic email and scope
 - **WHEN** a valid upstream token with client identifier `backup-worker-daemon` and `scope` (or Hydra `scp`) is exchanged
@@ -72,7 +72,7 @@ The system SHALL translate upstream machine claims into `sts.v1.TokenClaims` wit
 - **THEN** STS rejects the call with gRPC status `InvalidArgument` (3)
 
 ### Requirement: Session Exchange Contract Compatibility
-`ExchangeToken` SHALL coexist with `ExchangeSession` and `RevokeUserSessions` without altering M2M behavior. Breaking change from email-keyed sessions: `ExchangeSession` and `RevokeUserSessions` follow `Session.ValidateIdentity()`, where OIDC keys on `sub`, OpenID 2.0 derives deterministic UUIDv5 `sub` from short `u1_sso_id`, and legacy or inconsistent sessions fail closed with `Unauthenticated`.
+`ExchangeToken` SHALL coexist with `ExchangeSession` and `RevokeUserSessions` without altering M2M behavior. Breaking change from email-keyed sessions: `ExchangeSession` enforces `Session.ValidateIdentity()` (OIDC keys on `sub`, OpenID 2.0 derives UUIDv5 `sub` from short `u1_sso_id`, rejecting invalid sessions with `Unauthenticated`), and `RevokeUserSessions` revokes sessions indexed under that `UserID` (rejecting empty `user_id` with `InvalidArgument`).
 
 #### Scenario: Compliant ExchangeSession and ExchangeToken requests execute side by side
 - **WHEN** a client calls `ExchangeSession` with a valid cookie for a compliant session alongside `ExchangeToken` M2M calls

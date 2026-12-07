@@ -12,7 +12,8 @@ option go_package = "github.com/canonical/secure-token-service/api/proto/v1;stsv
 //
 // Contract rules:
 // - Registered timestamps (iat, exp) are emitted as RFC 7519 JSON numbers
-//   (Unix seconds).
+//   (Unix seconds) via ToMapClaims and KeyManager.MintToken (note: protojson.Marshal
+//   encodes int64 as JSON strings, so STS uses ToMapClaims for JWT signing).
 // - Unset fields and empty slices are omitted from minted JWT payloads;
 //   `sub` is always emitted (upstream OIDC `sub`, deterministic UUIDv5 derived
 //   from `u1_sso_id` for OpenID 2.0, or `client_id` for M2M), `u1_sso_id` is

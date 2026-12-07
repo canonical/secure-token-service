@@ -786,13 +786,30 @@ func TestClaims_UserID(t *testing.T) {
 			wantErr:    true,
 		},
 		{
+			name: "error when claimed_id has userinfo",
+			claims: openid.Claims{
+				Email:     "user@canonical.com",
+				ClaimedID: "https://evil@login.ubuntu.com/+id/user123",
+			},
+			wantUserID: "",
+			wantErr:    true,
+		},
+		{
+			name: "error when claimed_id has empty short id",
+			claims: openid.Claims{
+				Email:     "user@canonical.com",
+				ClaimedID: "https://login.ubuntu.com/+id/",
+			},
+			wantUserID: "",
+			wantErr:    true,
+		},
+		{
 			name:       "error when all absent",
 			claims:     openid.Claims{},
 			wantUserID: "",
 			wantErr:    true,
 		},
 	}
-
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			userID, err := tc.claims.UserID()
@@ -809,6 +826,37 @@ func TestClaims_UserID(t *testing.T) {
 				t.Errorf("UserID: got %q, want %q", userID, tc.wantUserID)
 			}
 		})
+	}
+}
+
+type staticHTTPClient struct {
+	body string
+}
+
+func (s staticHTTPClient) Do(req *http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(s.body)),
+		Header:     make(http.Header),
+	}, nil
+}
+
+func TestVerifyCallback_RejectsMismatchedClaimedIDHost(t *testing.T) {
+	client := openid.NewClient("https://login.ubuntu.com/+openid", "", staticHTTPClient{body: "is_valid:true\n"})
+	returnTo := "https://example.com/auth/openid/callback"
+
+	q := url.Values{}
+	q.Set("openid.mode", "id_res")
+	q.Set("openid.return_to", returnTo)
+	q.Set("openid.response_nonce", time.Now().UTC().Format(time.RFC3339)+"hostchk")
+	q.Set("openid.claimed_id", "https://attacker.example/+id/victim")
+	q.Set("openid.ns.sreg", openid.SREGNS)
+	q.Set("openid.sreg.email", "victim@canonical.com")
+	q.Set("openid.signed", "mode,return_to,response_nonce,claimed_id,ns.sreg,sreg.email")
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/openid/callback?"+q.Encode(), nil)
+	if _, err := client.VerifyCallback(context.Background(), req, returnTo); err == nil {
+		t.Fatal("expected VerifyCallback to reject claimed_id from a different host than providerURL")
 	}
 }
 

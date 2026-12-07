@@ -27,6 +27,8 @@ var (
 
 	// Flags
 	userID       string
+	userEmail    string
+	providerName string
 	accessToken  string
 	idToken      string
 	refreshToken string
@@ -36,6 +38,8 @@ var (
 
 func init() {
 	createCookieCmd.Flags().StringVar(&userID, "user-id", "test-user-123", "User ID for the session")
+	createCookieCmd.Flags().StringVar(&userEmail, "email", "test-user@example.com", "Verified email claim for the session")
+	createCookieCmd.Flags().StringVar(&providerName, "provider", "oidc", "Session provider (oidc or openid)")
 	createCookieCmd.Flags().StringVar(&accessToken, "access-token", "test-access-token", "Access Token")
 	createCookieCmd.Flags().StringVar(&idToken, "id-token", "test-id-token", "ID Token")
 	createCookieCmd.Flags().StringVar(&refreshToken, "refresh-token", "test-refresh-token", "Refresh Token")
@@ -79,18 +83,34 @@ func runCreateCookie(cmd *cobra.Command, args []string) error {
 		sessionID = uuid.New().String()
 	}
 
-	// Create Session
-	now := time.Now()
+	// Create compliant Session so generated cookies pass ValidateIdentity() across HTTP and gRPC.
+	now := time.Now().UTC()
+	sessUserID := userID
+	claims := map[string]interface{}{
+		"email": userEmail,
+	}
+	if providerName == "openid" {
+		derivedSub := session.DeriveSubUUID("openid", userID)
+		sessUserID = derivedSub
+		claims["sub"] = derivedSub
+		claims["u1_sso_id"] = userID
+	} else {
+		claims["sub"] = userID
+	}
 	sess := &session.Session{
 		SessionID:    sessionID,
-		UserID:       userID,
+		UserID:       sessUserID,
+		Provider:     providerName,
+		Claims:       claims,
 		AccessToken:  accessToken,
 		IDToken:      idToken,
 		RefreshToken: refreshToken,
 		ExpiresAt:    now.Add(time.Duration(expiry) * time.Second),
 		CreatedAt:    now,
 	}
-
+	if err := sess.ValidateIdentity(); err != nil {
+		return fmt.Errorf("invalid session identity: %w", err)
+	}
 	ctx := context.Background()
 	if err := sessionStore.Set(ctx, sess); err != nil {
 		return fmt.Errorf("failed to store session: %w", err)

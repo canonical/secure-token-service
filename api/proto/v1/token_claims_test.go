@@ -58,7 +58,10 @@ func TestTokenClaims_ToMapClaimsAndProtojsonRoundTrip(t *testing.T) {
 }
 
 func TestTokenClaims_OmitsUnsetFields(t *testing.T) {
-	// OpenID 2.0 shape: no sub, no tenant_id, empty groups, extra unmapped keys ignored.
+	if empty := TokenClaimsFromMap(nil).ToMapClaims(); len(empty) != 0 {
+		t.Fatalf("expected empty map for nil input, got %#v", empty)
+	}
+	// Sparse claims map: omits unset fields and strips unmapped legacy keys.
 	c := TokenClaimsFromMap(map[string]interface{}{
 		"email":        "u1@canonical.com",
 		"u1_sso_id":    "Xb6LTdm",

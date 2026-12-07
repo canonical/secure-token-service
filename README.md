@@ -1175,7 +1175,7 @@ message ExchangeResponse {
 
 **Security & Validation Rules**:
 - **Max Token Size**: Rejects tokens exceeding 64 KB (`INVALID_ARGUMENT`).
-- **Claim Validation**: Upstream `sub`/`client_id` must be non-empty strings, `<= 256` chars, without control characters or newlines (`INVALID_ARGUMENT`).
+- **Claim Validation**: At least one of upstream `sub`/`client_id` must be present (if both are present they must match), `<= 256` printable non-control chars without leading/trailing whitespace (`INVALID_ARGUMENT`).
 - **Expiration Policy**: Tokens with remaining validity under 60 seconds are rejected (`UNAUTHENTICATED`).
 - **Clamping**: Internal token lifetime is clamped to `min(configured_expiry, remaining_upstream_ttl)`.
 - **Clock Skew**: Tolerates up to 5 seconds of clock skew leeway.

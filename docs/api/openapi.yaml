@@ -153,8 +153,8 @@ paths:
       description: |
         Handles Ubuntu One OpenID 2.0 callback verification via direct check_authentication POST.
         Extracts short `u1_sso_id` from signed HTTPS `openid.claimed_id` (`/+id/<short_id>`),
-        signed `email`, and attribute exchange claims, creates a session indexed by `u1_sso_id`,
-        and sets a standardized session cookie.
+        derives deterministic UUIDv5 `sub` (`UserID`), creates a session indexed by that UUID
+        alongside `u1_sso_id` and signed `email`, and sets a standardized session cookie.
       tags:
         - Authentication
       parameters:
@@ -166,8 +166,8 @@ paths:
             type: string
         - name: openid.claimed_id
           in: query
-          required: true
-          description: Signed Ubuntu One claimed identifier URL (`https://<host>/+id/<short_id>`) from which short `u1_sso_id` is extracted
+          required: false
+          description: Signed Ubuntu One claimed identifier URL (`https://<host>/+id/<short_id>`) from which short `u1_sso_id` is extracted (required when `openid.mode=id_res`; omitted on `cancel`)
           schema:
             type: string
             example: "https://login.ubuntu.com/+id/Xb6LTdm"

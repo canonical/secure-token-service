@@ -385,6 +385,49 @@ func TestHydraTokenVerifier_InvalidSubject_NonStringClaim(t *testing.T) {
 	assert.ErrorIs(t, err, ErrInvalidSubject)
 }
 
+func TestHydraTokenVerifier_InvalidSubject_MismatchedSubAndClientID(t *testing.T) {
+	ctx := context.Background()
+	kid := "test-key-1"
+	privKey, jwksURL, srv, _ := setupTestJWKS(t, kid)
+	defer srv.Close()
+
+	verifier, err := NewHydraTokenVerifier(ctx, jwksURL)
+	require.NoError(t, err)
+	defer verifier.Close()
+
+	claims := jwt.MapClaims{
+		"sub":       "user-123",
+		"client_id": "oauth-client-a",
+		"exp":       time.Now().Add(10 * time.Minute).Unix(),
+	}
+	rawToken := mintTestJWT(t, privKey, kid, claims)
+
+	_, err = verifier.Verify(ctx, rawToken)
+	assert.ErrorIs(t, err, ErrInvalidSubject)
+}
+
+func TestHydraTokenVerifier_InvalidSubject_LeadingTrailingWhitespace(t *testing.T) {
+	ctx := context.Background()
+	kid := "test-key-1"
+	privKey, jwksURL, srv, _ := setupTestJWKS(t, kid)
+	defer srv.Close()
+
+	verifier, err := NewHydraTokenVerifier(ctx, jwksURL)
+	require.NoError(t, err)
+	defer verifier.Close()
+
+	for _, bad := range []string{" worker", "worker ", " worker "} {
+		claims := jwt.MapClaims{
+			"sub":       bad,
+			"client_id": bad,
+			"exp":       time.Now().Add(10 * time.Minute).Unix(),
+		}
+		rawToken := mintTestJWT(t, privKey, kid, claims)
+		_, err = verifier.Verify(ctx, rawToken)
+		assert.ErrorIs(t, err, ErrInvalidSubject)
+	}
+}
+
 func TestHydraTokenVerifier_ClockSkewTolerance(t *testing.T) {
 	ctx := context.Background()
 	kid := "test-key-1"

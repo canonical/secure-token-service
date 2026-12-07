@@ -452,6 +452,79 @@ func TestRevokeUserSessions(t *testing.T) {
 	}
 }
 
+func TestRevokeUserSessions_OpenIDDerivedUUID(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx := context.Background()
+	cookieManager := NewMockCookieManager(ctrl)
+	sessionStore := NewMockSessionStore(ctrl)
+	keyManager := NewMockKeyManager(ctrl)
+	server := NewServer(sessionStore, keyManager, cookieManager, "test-issuer", "test-audience", 3600, nil)
+
+	derivedSub := session.DeriveSubUUID("openid", "Xb6LTdm")
+	sessionStore.EXPECT().RevokeUserSessions(ctx, derivedSub).Return(nil)
+
+	resp, err := server.RevokeUserSessions(ctx, &stsv1.RevokeUserRequest{UserId: derivedSub})
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if !resp.Success {
+		t.Error("expected success to be true")
+	}
+}
+
+func TestExchangeToken_RejectsMismatchedOrPaddedSubject(t *testing.T) {
+	tests := []struct {
+		name string
+		vt   *auth.VerifiedToken
+	}{
+		{
+			name: "mismatched sub and client_id rejected",
+			vt: &auth.VerifiedToken{
+				Subject:   "user-b",
+				ClientID:  "client-a",
+				ExpiresAt: time.Now().Add(3600 * time.Second),
+			},
+		},
+		{
+			name: "leading whitespace in client_id rejected",
+			vt: &auth.VerifiedToken{
+				Subject:   " worker",
+				ClientID:  " worker",
+				ExpiresAt: time.Now().Add(3600 * time.Second),
+			},
+		},
+		{
+			name: "trailing whitespace in client_id rejected",
+			vt: &auth.VerifiedToken{
+				Subject:   "worker ",
+				ClientID:  "worker ",
+				ExpiresAt: time.Now().Add(3600 * time.Second),
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			cookieManager := NewMockCookieManager(ctrl)
+			sessionStore := NewMockSessionStore(ctrl)
+			keyManager := NewMockKeyManager(ctrl)
+			tokenVerifier := NewMockTokenVerifier(ctrl)
+			server := NewServer(sessionStore, keyManager, cookieManager, "test-issuer", "test-audience", 1800, nil, WithTokenVerifier(tokenVerifier))
+
+			tokenVerifier.EXPECT().Verify(gomock.Any(), "upstream-tok").Return(tc.vt, nil)
+			_, err := server.ExchangeToken(context.Background(), &stsv1.ExchangeTokenRequest{Token: "upstream-tok"})
+			if status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("status = %v, want InvalidArgument", status.Code(err))
+			}
+		})
+	}
+}
+
 // TestNewServer tests server creation with different configurations
 func TestNewServer(t *testing.T) {
 	ctrl := gomock.NewController(t)

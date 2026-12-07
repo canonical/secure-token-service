@@ -52,7 +52,8 @@ func (c *TokenClaims) ToMapClaims() map[string]interface{} {
 
 // TokenClaimsFromMap builds a normalized TokenClaims message from a claims map
 // (such as Session.Claims), trimming string values and ignoring unknown or
-// malformed fields.
+// malformed fields. Registered timestamps (`iat`, `exp`) are intentionally left
+// unset so KeyManager.MintToken remains the sole authority for token lifetimes.
 func TokenClaimsFromMap(raw map[string]interface{}) *TokenClaims {
 	c := &TokenClaims{}
 	if raw == nil {

@@ -186,6 +186,8 @@ func TestHandleHome_Authenticated(t *testing.T) {
 	testSession := &session.Session{
 		SessionID:    sessionID,
 		UserID:       "user123",
+		Provider:     "oidc",
+		Claims:       map[string]interface{}{"sub": "user123", "email": "user123@canonical.com"},
 		AccessToken:  "access_token_1234567890",
 		IDToken:      "id_token_1234567890",
 		RefreshToken: "refresh_token_1234567890",
@@ -243,6 +245,8 @@ func TestHandleHome_TokenMasking(t *testing.T) {
 	testSession := &session.Session{
 		SessionID:    sessionID,
 		UserID:       "user123",
+		Provider:     "oidc",
+		Claims:       map[string]interface{}{"sub": "user123", "email": "user123@canonical.com"},
 		AccessToken:  "this_is_a_very_long_access_token_1234567890",
 		IDToken:      "this_is_a_very_long_id_token_1234567890",
 		RefreshToken: "short",
@@ -296,6 +300,8 @@ func TestHandleHome_NoRefreshToken(t *testing.T) {
 	testSession := &session.Session{
 		SessionID:    sessionID,
 		UserID:       "user123",
+		Provider:     "oidc",
+		Claims:       map[string]interface{}{"sub": "user123", "email": "user123@canonical.com"},
 		AccessToken:  "access_token_1234567890",
 		IDToken:      "id_token_1234567890",
 		RefreshToken: "", // Empty refresh token
@@ -338,6 +344,8 @@ func TestHandleHome_ExpiredSession(t *testing.T) {
 	testSession := &session.Session{
 		SessionID:    sessionID,
 		UserID:       "user123",
+		Provider:     "oidc",
+		Claims:       map[string]interface{}{"sub": "user123", "email": "user123@canonical.com"},
 		AccessToken:  "access_token_1234567890",
 		IDToken:      "id_token_1234567890",
 		RefreshToken: "refresh_token_1234567890",
@@ -383,6 +391,8 @@ func TestHandleHome_ActiveSession(t *testing.T) {
 	testSession := &session.Session{
 		SessionID:    sessionID,
 		UserID:       "user123",
+		Provider:     "oidc",
+		Claims:       map[string]interface{}{"sub": "user123", "email": "user123@canonical.com"},
 		AccessToken:  "access_token_1234567890",
 		IDToken:      "id_token_1234567890",
 		RefreshToken: "refresh_token_1234567890",
@@ -413,6 +423,31 @@ func TestHandleHome_ActiveSession(t *testing.T) {
 	}
 	if !strings.Contains(body, "active") {
 		t.Error("Expected active session to have 'active' CSS class")
+	}
+}
+
+func TestHandleHome_InvalidSessionIdentityRendersUnauthenticated(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockCookieManager := NewMockAuthCookieManager(ctrl)
+	mockSessionStore := NewMockStore(ctrl)
+
+	mockCookieManager.EXPECT().Decode("session_id", "legacy_cookie", gomock.Any()).Return("legacy-sess", nil)
+	mockSessionStore.EXPECT().Get(gomock.Any(), "legacy-sess").Return(&session.Session{
+		SessionID: "legacy-sess",
+		UserID:    "legacy@canonical.com",
+		Provider:  "oidc",
+	}, nil)
+
+	server := NewServer(mockSessionStore, nil, mockCookieManager, nil, nil)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: "session_id", Value: "legacy_cookie"})
+	w := httptest.NewRecorder()
+	server.handleHome(w, req)
+
+	if !strings.Contains(w.Body.String(), "/auth/login") {
+		t.Error("expected legacy invalid session to render unauthenticated login home page")
 	}
 }
 
@@ -559,7 +594,6 @@ func TestRenderAuthenticatedHome_OpenID(t *testing.T) {
 	}
 }
 
-
 // TestGetStatusClass tests the getStatusClass helper function
 func TestGetStatusClass(t *testing.T) {
 	tests := []struct {
@@ -692,4 +726,3 @@ func TestGetProviderDisplayName(t *testing.T) {
 		})
 	}
 }
-

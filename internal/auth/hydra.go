@@ -207,7 +207,7 @@ func (v *HydraTokenVerifier) getKeySet(ctx context.Context) (jwk.Set, error) {
 const maxSubjectLength = 256
 
 func isValidSubject(s string) bool {
-	if len(s) == 0 || len(s) > maxSubjectLength {
+	if len(s) == 0 || len(s) > maxSubjectLength || strings.TrimSpace(s) != s {
 		return false
 	}
 	for _, r := range s {
@@ -312,6 +312,9 @@ func (v *HydraTokenVerifier) Verify(ctx context.Context, tokenString string) (*V
 		}
 	}
 
+	if sub != "" && clientID != "" && sub != clientID {
+		return nil, ErrInvalidSubject
+	}
 	if sub == "" && clientID != "" {
 		sub = clientID
 	} else if clientID == "" && sub != "" {

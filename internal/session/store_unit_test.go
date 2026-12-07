@@ -857,6 +857,18 @@ func TestSession_ValidateIdentity(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "session with leading or trailing whitespace in UserID rejected",
+			sess: &Session{
+				UserID:   " oidc-sub-1 ",
+				Provider: "oidc",
+				Claims: map[string]interface{}{
+					"sub":   "oidc-sub-1",
+					"email": "alice@canonical.com",
+				},
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tc := range tests {

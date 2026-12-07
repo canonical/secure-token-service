@@ -105,7 +105,7 @@ func ExtractU1SSOID(claimedID string) (string, error) {
 		return "", errors.New("missing claimed_id in OpenID response")
 	}
 	u, err := url.Parse(trimmed)
-	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return "", errors.New("invalid claimed_id URL in OpenID response")
 	}
 	const idPrefix = "/+id/"
@@ -351,8 +351,18 @@ func (c *Client) VerifyCallback(ctx context.Context, r *http.Request, expectedRe
 	if !IsValidResponse(string(bodyBytes)) {
 		return nil, errors.New("openid signature verification failed: is_valid is false")
 	}
-
-	return ExtractClaims(q), nil
+	claims := ExtractClaims(q)
+	// Defense-in-depth: when configured with an HTTPS OP endpoint, ensure signed
+	// openid.claimed_id belongs to the same host as the configured OpenID provider.
+	if claims.ClaimedID != "" {
+		if provURL, err := url.Parse(c.providerURL); err == nil && strings.EqualFold(provURL.Scheme, "https") && provURL.Hostname() != "" {
+			claimedURL, parseErr := url.Parse(claims.ClaimedID)
+			if parseErr != nil || !strings.EqualFold(claimedURL.Hostname(), provURL.Hostname()) {
+				return nil, fmt.Errorf("openid: claimed_id host mismatch for provider %q", provURL.Hostname())
+			}
+		}
+	}
+	return claims, nil
 }
 
 // IsValidResponse checks if the OpenID provider's key-value response contains is_valid:true.

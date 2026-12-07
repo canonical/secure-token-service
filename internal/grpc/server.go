@@ -199,9 +199,17 @@ func (s *Server) ExchangeToken(ctx context.Context, req *stsv1.ExchangeTokenRequ
 		clampedExpiry = remainingSeconds
 	}
 
+	if vt.ClientID != "" && vt.Subject != "" && vt.ClientID != vt.Subject {
+		s.auditLogExchange(ctx, vt.ClientID, "rejected", "mismatched client_id and sub claims", codes.InvalidArgument, 0)
+		return nil, status.Error(codes.InvalidArgument, "token client_id and sub must match")
+	}
 	clientID := vt.ClientID
 	if clientID == "" {
 		clientID = vt.Subject
+	}
+	if clientID == "" || strings.TrimSpace(clientID) != clientID {
+		s.auditLogExchange(ctx, clientID, "rejected", "invalid machine client identifier", codes.InvalidArgument, 0)
+		return nil, status.Error(codes.InvalidArgument, "invalid machine client identifier")
 	}
 	tc := &stsv1.TokenClaims{
 		Sub:      clientID,
