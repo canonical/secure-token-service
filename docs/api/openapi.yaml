@@ -556,7 +556,7 @@ paths:
       description: |
         Returns minimal public identity for the caller's active `session_id` cookie without exposing upstream tokens.
         Responses include `Cache-Control: no-store`, `Vary: Cookie`, and `X-Content-Type-Options: nosniff`.
-        The `tenant` and `u1_sso_id` fields are populated from `OIDC_TENANT_CLAIM` (default: `tenant`) and `OIDC_U1_SSO_ID_CLAIM` (default: `u1_sso_id`, short ID format without `/` or `:`, or extracted from signed `openid.claimed_id` for OpenID 2.0) when present. Breaking change: `user.id` is now the OIDC `sub` and is omitted for OpenID 2.0 sessions.
+        The `tenant` and `u1_sso_id` fields are populated from `OIDC_TENANT_CLAIM` (default: `tenant`) and `OIDC_U1_SSO_ID_CLAIM` (default: `u1_sso_id`, short ID format without `/` or `:`, or extracted from signed `openid.claimed_id` for OpenID 2.0) when present. Breaking change: `user.id` matches internal JWT `sub` (upstream OIDC `sub`, or deterministic UUIDv5 derived from `u1_sso_id` for OpenID 2.0 sessions).
       tags:
         - Authentication
       security:
@@ -743,11 +743,13 @@ components:
           $ref: '#/components/schemas/MeUser'
     MeUser:
       type: object
-      description: Minimal public user identity (breaking change — `id` is optional and omitted for OpenID 2.0 sessions)
+      description: Minimal public user identity (`id` matches internal JWT `sub`)
+      required:
+        - id
       properties:
         id:
           type: string
-          description: Primary user identifier matching internal JWT sub (OIDC sub; omitted for OpenID 2.0 sessions)
+          description: Primary user identifier matching internal JWT sub (upstream OIDC sub, or deterministic UUIDv5 derived from u1_sso_id for OpenID 2.0 sessions)
           example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
         email:
           type: string

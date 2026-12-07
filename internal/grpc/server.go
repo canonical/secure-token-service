@@ -114,18 +114,12 @@ func (s *Server) ExchangeSession(ctx context.Context, req *stsv1.ExchangeRequest
 	}
 
 	// Build canonical stsv1.TokenClaims from the validated session claims,
-	// omitting unset fields (including sub for OpenID 2.0) and stripping legacy claimed_id.
-	isOpenID := strings.EqualFold(sess.Provider, "openid")
+	// emitting sub = Session.UserID (upstream OIDC sub, or derived UUIDv5 for OpenID 2.0)
+	// and omitting unset optional fields and legacy claimed_id.
 	tc := stsv1.TokenClaimsFromMap(sess.Claims)
 	subject := strings.TrimSpace(sess.UserID)
-	if isOpenID {
-		tc.Sub = ""
-		subject = ""
-	} else {
-		tc.Sub = subject
-	}
+	tc.Sub = subject
 	claims := tc.ToMapClaims()
-	// Mint internal JWT
 	token, err := s.keyManager.MintToken(
 		subject,
 		s.jwtIssuer,
@@ -213,6 +207,7 @@ func (s *Server) ExchangeToken(ctx context.Context, req *stsv1.ExchangeTokenRequ
 		Sub:      clientID,
 		ClientId: clientID,
 		Email:    fmt.Sprintf("%s@serviceaccount.local", clientID),
+		Scope:    stsv1.ExtractScope(vt.Claims),
 	}
 	claims := tc.ToMapClaims()
 

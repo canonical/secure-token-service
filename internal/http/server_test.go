@@ -1084,6 +1084,7 @@ func TestHandleOpenIDCallback(t *testing.T) {
 			VerifyCallback(gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(mockClaims, nil)
 
+		wantSub := session.DeriveSubUUID("openid", "user123")
 		store.EXPECT().
 			Set(gomock.Any(), gomock.Cond(func(x any) bool {
 				s, ok := x.(*session.Session)
@@ -1091,8 +1092,9 @@ func TestHandleOpenIDCallback(t *testing.T) {
 					return false
 				}
 				_, hasLegacyClaimedID := s.Claims["claimed_id"]
-				return s.UserID == "user123" &&
+				return s.UserID == wantSub &&
 					s.Provider == "openid" &&
+					s.Claims["sub"] == wantSub &&
 					s.Claims["email"] == "testuser@example.com" &&
 					s.Claims["u1_sso_id"] == "user123" &&
 					!hasLegacyClaimedID &&
@@ -2423,7 +2425,7 @@ func TestHandleMe(t *testing.T) {
 		}
 	})
 
-	t.Run("OpenID session omits id and tenant and exposes u1_sso_id -> 200", func(t *testing.T) {
+	t.Run("OpenID session exposes derived UUID id alongside u1_sso_id and omits tenant -> 200", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 
@@ -2431,12 +2433,14 @@ func TestHandleMe(t *testing.T) {
 		store := NewMockStore(ctrl)
 		server := NewServer(store, nil, cookieManager, nil, nil)
 
+		derivedSub := session.DeriveSubUUID("openid", "Xb6LTdm")
 		cookieManager.EXPECT().Decode("session_id", "enc-cookie", gomock.Any()).Return("sess-2", nil)
 		store.EXPECT().Get(gomock.Any(), "sess-2").Return(&session.Session{
 			SessionID: "sess-2",
-			UserID:    "Xb6LTdm",
+			UserID:    derivedSub,
 			Provider:  "openid",
 			Claims: map[string]interface{}{
+				"sub":       derivedSub,
 				"email":     "u1@canonical.com",
 				"u1_sso_id": "Xb6LTdm",
 				"name":      "Ubuntu User",
@@ -2456,8 +2460,8 @@ func TestHandleMe(t *testing.T) {
 		var body map[string]interface{}
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
 		user := body["user"].(map[string]interface{})
-		if _, exists := user["id"]; exists {
-			t.Errorf("expected id to be omitted for OpenID session, got %#v", user["id"])
+		if user["id"] != derivedSub {
+			t.Errorf("id = %v, want %s", user["id"], derivedSub)
 		}
 		if user["u1_sso_id"] != "Xb6LTdm" {
 			t.Errorf("u1_sso_id = %v, want Xb6LTdm", user["u1_sso_id"])

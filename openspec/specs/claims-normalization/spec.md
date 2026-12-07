@@ -1,7 +1,7 @@
 # claims-normalization Specification
 
 ## Purpose
-Establishes a uniform claims extraction and normalization pipeline across upstream identity providers, mapping OIDC (`sub`, verified `email`, optional short `u1_sso_id`) and Ubuntu One OpenID 2.0 (short `u1_sso_id` and signed `email`, omitting `sub`) into normalized session records and downstream internal ES256 JWTs.
+Establishes a uniform claims extraction and normalization pipeline across upstream identity providers, mapping OIDC (`sub`, verified `email`, optional short `u1_sso_id`) and Ubuntu One OpenID 2.0 (derived deterministic UUIDv5 `sub`, short `u1_sso_id`, and signed `email`) into normalized session records and downstream internal ES256 JWTs.
 
 For architectural diagrams and component details, see [Architecture Design: Claims Normalization and Mapping](../../changes/archive/2026-10-29-support-ubuntu-one-openid/design.md#claims-normalization-and-parity-strategy).
 
@@ -24,7 +24,7 @@ When authenticating via Ubuntu One OpenID, the system SHALL extract `email` and 
 - **THEN** the system stores normalized `name: "Alice Smith"` in the session claims and ignores unsigned query parameters
 
 ### Requirement: Single-source user identifier resolution
-Breaking change from email-keyed sessions: for OIDC logins, the system SHALL resolve `UserID` strictly from `sub` while requiring verified `email` (`email_verified` not false/invalid). For OpenID 2.0 logins, `UserID` SHALL be the short `u1_sso_id` from signed HTTPS `openid.claimed_id` (`/+id/<short_id>`, rejecting `openid.identity` fallback and `identifier_select`) while requiring signed `email`. Missing or invalid required claims SHALL fail closed.
+Breaking change from email-keyed sessions: OIDC logins SHALL resolve `UserID` strictly from `sub` while requiring verified `email` (`email_verified` not false/invalid). OpenID 2.0 logins SHALL extract short `u1_sso_id` from signed HTTPS `openid.claimed_id` (`/+id/<short_id>`, no `openid.identity` fallback) with signed `email` and derive UUIDv5 `UserID`/`sub` via `DeriveSubUUID("openid", u1_sso_id)`. Missing or invalid required claims SHALL fail closed.
 
 #### Scenario: OIDC user identified by sub with verified email
 - **WHEN** an OIDC ID token contains `sub` and a verified `email`
@@ -38,27 +38,27 @@ Breaking change from email-keyed sessions: for OIDC logins, the system SHALL res
 - **WHEN** an OIDC ID token contains `email` alongside `email_verified: false`, `"false"`, or `nil` (even if `sub`, `preferred_username`, or `nickname` is present)
 - **THEN** the system omits `email` from normalized claims and rejects session creation without falling back
 
-#### Scenario: OpenID user identified by signed claimed_id short ID with signed email
+#### Scenario: OpenID user identified by derived UUIDv5 sub from signed claimed_id short ID
 - **WHEN** an OpenID 2.0 assertion contains signed `openid.claimed_id` `https://login.ubuntu.com/+id/Xb6LTdm` and signed `email`
-- **THEN** the session `UserID` is set to `"Xb6LTdm"` and both `u1_sso_id: "Xb6LTdm"` and `email` are stored in normalized claims
+- **THEN** the system derives deterministic UUIDv5 `sub` via `session.DeriveSubUUID("openid", "Xb6LTdm")`, sets session `UserID` to that UUID, and stores `sub`, `u1_sso_id: "Xb6LTdm"`, and `email` in normalized claims
 
 #### Scenario: OpenID response missing email or invalid claimed_id rejects login
 - **WHEN** an OpenID assertion omits signed `email`, omits signed `openid.claimed_id` (even if `openid.identity` is signed), uses `identifier_select`, or lacks a valid `https://<host>/+id/<short_id>` identifier
 - **THEN** the system rejects session creation without falling back
 
 ### Requirement: Internal JWT claim propagation
-Breaking change: when `ExchangeSession` is called with a valid session cookie, the system SHALL validate the session identity contract and mint an ES256 JWT with `email`, optional short `u1_sso_id`, profile, and tenancy. OIDC sessions SHALL emit `sub = Session.UserID`; OpenID 2.0 sessions SHALL omit `sub` and strip legacy `claimed_id`. Legacy, claimless, or inconsistent sessions SHALL fail closed with gRPC `Unauthenticated`.
+Breaking change: when `ExchangeSession` is called with a valid session cookie, the system SHALL validate the session identity contract and mint an ES256 JWT with `sub = Session.UserID`, `email`, optional short `u1_sso_id`, profile, and tenancy while stripping legacy `claimed_id`. OIDC preserves upstream `sub`; OpenID 2.0 emits the derived UUIDv5 `sub` alongside short `u1_sso_id`. Legacy, claimless, or inconsistent sessions SHALL fail closed with gRPC `Unauthenticated`.
 
-#### Scenario: gRPC session exchange for Ubuntu One OpenID omits sub
+#### Scenario: gRPC session exchange for Ubuntu One OpenID emits derived UUIDv5 sub and u1_sso_id
 - **WHEN** `ExchangeSession` is invoked for a valid session created via Ubuntu One OpenID
-- **THEN** the minted internal JWT contains standard claims (`iss`, `aud`, `iat`, `exp`) with `sub` omitted and claims carrying `email`, short `u1_sso_id`, and optional `name`
+- **THEN** the minted internal JWT sets `sub` to the deterministic UUIDv5 derived from `u1_sso_id`, includes `iss`, `aud`, `iat`, `exp`, `email`, short `u1_sso_id`, and optional `name`, and omits legacy `claimed_id`
 
 #### Scenario: gRPC session exchange for OIDC emits sub, email, and optional u1_sso_id
 - **WHEN** `ExchangeSession` is invoked for a valid OIDC session with `sub`, `email`, short `u1_sso_id`, `tenant`, and `groups`
 - **THEN** the minted internal JWT sets `sub` to the OIDC `sub` claim and propagates `email`, `u1_sso_id`, `name`, `tenant`, and `groups`
 
 #### Scenario: Legacy or inconsistent session rejected on ExchangeSession
-- **WHEN** `ExchangeSession` is invoked for a session with an unsupported/empty provider, claimless OIDC record, mismatched `sub`/`u1_sso_id`, missing `email`, or URL-formatted `u1_sso_id`
+- **WHEN** `ExchangeSession` is invoked for a session with an unsupported/empty provider, claimless OIDC record, sub-less or mismatched OpenID `sub`/`u1_sso_id`, missing `email`, or URL-formatted `u1_sso_id`
 - **THEN** the system rejects the exchange with gRPC `Unauthenticated` requiring re-authentication
 
 ### Requirement: OIDC identity, tenancy, and groups claim extraction

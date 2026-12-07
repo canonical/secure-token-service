@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	valkeygo "github.com/valkey-io/valkey-go"
 )
 
@@ -744,11 +745,12 @@ func TestSession_ValidateIdentity(t *testing.T) {
 			},
 		},
 		{
-			name: "valid OpenID session with short u1_sso_id",
+			name: "valid OpenID session with derived UUIDv5 sub and short u1_sso_id",
 			sess: &Session{
-				UserID:   "Xb6LTdm",
+				UserID:   DeriveSubUUID("openid", "Xb6LTdm"),
 				Provider: "openid",
 				Claims: map[string]interface{}{
+					"sub":       DeriveSubUUID("openid", "Xb6LTdm"),
 					"email":     "alice@canonical.com",
 					"u1_sso_id": "Xb6LTdm",
 				},
@@ -821,9 +823,37 @@ func TestSession_ValidateIdentity(t *testing.T) {
 		{
 			name: "OpenID session missing email rejected",
 			sess: &Session{
+				UserID:   DeriveSubUUID("openid", "Xb6LTdm"),
+				Provider: "openid",
+				Claims: map[string]interface{}{
+					"sub":       DeriveSubUUID("openid", "Xb6LTdm"),
+					"u1_sso_id": "Xb6LTdm",
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "OpenID session without derived sub rejected",
+			sess: &Session{
 				UserID:   "Xb6LTdm",
 				Provider: "openid",
-				Claims:   map[string]interface{}{"u1_sso_id": "Xb6LTdm"},
+				Claims: map[string]interface{}{
+					"email":     "alice@canonical.com",
+					"u1_sso_id": "Xb6LTdm",
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "OpenID session with mismatched sub rejected",
+			sess: &Session{
+				UserID:   DeriveSubUUID("openid", "Xb6LTdm"),
+				Provider: "openid",
+				Claims: map[string]interface{}{
+					"sub":       DeriveSubUUID("openid", "other-user"),
+					"email":     "alice@canonical.com",
+					"u1_sso_id": "Xb6LTdm",
+				},
 			},
 			wantErr: true,
 		},
@@ -882,17 +912,20 @@ func TestIsValidU1SSOID(t *testing.T) {
 		}
 	}
 
-	// OpenID session must never carry a sub claim.
-	withSub := &Session{
-		UserID:   "Xb6LTdm",
-		Provider: "openid",
-		Claims: map[string]interface{}{
-			"sub":       "unexpected-sub",
-			"u1_sso_id": "Xb6LTdm",
-			"email":     "alice@canonical.com",
-		},
+	// Verify DeriveSubUUID produces a deterministic RFC 4122 UUIDv5 scoped by provider.
+	got1 := DeriveSubUUID("openid", "Xb6LTdm")
+	got2 := DeriveSubUUID("OPENID", "  Xb6LTdm  ")
+	if got1 != got2 {
+		t.Fatalf("DeriveSubUUID not normalized/deterministic: %q vs %q", got1, got2)
 	}
-	if err := withSub.ValidateIdentity(); err == nil {
-		t.Fatal("expected OpenID session with sub claim to fail ValidateIdentity")
+	parsed, err := uuid.Parse(got1)
+	if err != nil {
+		t.Fatalf("DeriveSubUUID returned invalid UUID %q: %v", got1, err)
+	}
+	if parsed.Version() != 5 {
+		t.Fatalf("DeriveSubUUID version = %d, want 5", parsed.Version())
+	}
+	if DeriveSubUUID("oidc", "Xb6LTdm") == got1 {
+		t.Fatal("expected provider domain separation between oidc and openid")
 	}
 }

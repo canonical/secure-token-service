@@ -33,8 +33,10 @@ func TestTokenClaims_ToMapClaimsAndProtojsonRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(m["groups"], wantGroups) {
 		t.Fatalf("groups = %#v, want %#v", m["groups"], wantGroups)
 	}
-	if _, exists := m["client_id"]; exists {
-		t.Errorf("expected unset client_id to be omitted, got %v", m["client_id"])
+	for _, omitted := range []string{"client_id", "scope"} {
+		if _, exists := m[omitted]; exists {
+			t.Errorf("expected unset %q to be omitted, got %v", omitted, m[omitted])
+		}
 	}
 
 	// Simulate future additive claims alongside standard numeric RFC 7519 iat/exp
@@ -67,12 +69,76 @@ func TestTokenClaims_OmitsUnsetFields(t *testing.T) {
 	})
 
 	m := c.ToMapClaims()
-	for _, omitted := range []string{"sub", "tenant", "groups", "claimed_id", "name", "client_id", "nickname", "idp_provider"} {
+	for _, omitted := range []string{"sub", "tenant", "groups", "claimed_id", "name", "client_id", "scope", "nickname", "idp_provider"} {
 		if _, exists := m[omitted]; exists {
 			t.Errorf("expected %q to be omitted, got %v", omitted, m[omitted])
 		}
 	}
 	if m["email"] != "u1@canonical.com" || m["u1_sso_id"] != "Xb6LTdm" {
 		t.Fatalf("unexpected map claims: %#v", m)
+	}
+}
+
+func TestTokenClaims_ScopeNormalizationAndRoundTrip(t *testing.T) {
+	tests := []struct {
+		name      string
+		raw       map[string]interface{}
+		wantScope string
+	}{
+		{
+			name:      "space-delimited scope string",
+			raw:       map[string]interface{}{"client_id": "svc-1", "scope": "  read write  "},
+			wantScope: "read write",
+		},
+		{
+			name:      "scope string slice",
+			raw:       map[string]interface{}{"client_id": "svc-1", "scope": []interface{}{"read", " write ", ""}},
+			wantScope: "read write",
+		},
+		{
+			name:      "hydra scp array fallback",
+			raw:       map[string]interface{}{"client_id": "svc-1", "scp": []interface{}{"offline", "api:read"}},
+			wantScope: "offline api:read",
+		},
+		{
+			name:      "scope takes precedence over scp",
+			raw:       map[string]interface{}{"client_id": "svc-1", "scope": "admin", "scp": []string{"ignored"}},
+			wantScope: "admin",
+		},
+		{
+			name:      "empty or absent scope omitted",
+			raw:       map[string]interface{}{"client_id": "svc-1", "scope": "   "},
+			wantScope: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			claims := TokenClaimsFromMap(tc.raw)
+			if claims.Scope != tc.wantScope {
+				t.Fatalf("Scope = %q, want %q", claims.Scope, tc.wantScope)
+			}
+			m := claims.ToMapClaims()
+			if tc.wantScope == "" {
+				if _, exists := m["scope"]; exists {
+					t.Fatalf("expected scope to be omitted, got %v", m["scope"])
+				}
+				return
+			}
+			if m["scope"] != tc.wantScope {
+				t.Fatalf("ToMapClaims[scope] = %v, want %q", m["scope"], tc.wantScope)
+			}
+			rawJSON, err := json.Marshal(m)
+			if err != nil {
+				t.Fatalf("json.Marshal failed: %v", err)
+			}
+			var decoded TokenClaims
+			if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(rawJSON, &decoded); err != nil {
+				t.Fatalf("protojson.Unmarshal failed: %v", err)
+			}
+			if decoded.Scope != tc.wantScope {
+				t.Fatalf("decoded.Scope = %q, want %q", decoded.Scope, tc.wantScope)
+			}
+		})
 	}
 }

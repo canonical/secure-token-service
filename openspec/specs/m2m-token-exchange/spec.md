@@ -61,18 +61,18 @@ The system SHALL reject any upstream token with less than 60 seconds of remainin
 - **THEN** `expires_in` in the response is 180
 
 ### Requirement: Machine Subject and Claims Translation
-The system SHALL translate upstream machine claims into `sts.v1.TokenClaims` with `sub` and `client_id` set to the machine identifier (`client_id` or `sub`), and `email` set to `<client_id>@serviceaccount.local`. The extracted identifier MUST be non-empty, at most 256 characters, and contain only printable non-control characters (no ASCII control characters or newlines), or else STS SHALL reject the request with gRPC status `InvalidArgument` (3).
+The system SHALL translate upstream machine claims into `sts.v1.TokenClaims` with `sub` and `client_id` set to the machine identifier (`client_id` or `sub`), `email` set to `<client_id>@serviceaccount.local`, and optional `scope` normalized from `scope` or `scp`. The identifier MUST be non-empty, `<= 256` printable non-control characters, or else STS SHALL reject the request with `InvalidArgument` (3).
 
-#### Scenario: Machine client identity mapped to TokenClaims with synthetic email
-- **WHEN** a valid upstream token with client identifier `backup-worker-daemon` is exchanged
-- **THEN** the minted internal STS JWT sets `sub` and `client_id` to `backup-worker-daemon`, `email` to `backup-worker-daemon@serviceaccount.local`, and includes configured `iss` and `aud`
+#### Scenario: Machine client identity mapped to TokenClaims with synthetic email and scope
+- **WHEN** a valid upstream token with client identifier `backup-worker-daemon` and `scope` (or Hydra `scp`) is exchanged
+- **THEN** the minted internal STS JWT sets `sub` and `client_id` to `backup-worker-daemon`, `email` to `backup-worker-daemon@serviceaccount.local`, space-delimited `scope` when present, and includes configured `iss` and `aud`
 
 #### Scenario: Invalid machine subject rejected
 - **WHEN** an upstream token contains a `client_id` or `sub` exceeding 256 characters or containing ASCII control characters/newlines
 - **THEN** STS rejects the call with gRPC status `InvalidArgument` (3)
 
 ### Requirement: Session Exchange Contract Compatibility
-`ExchangeToken` SHALL coexist with `ExchangeSession` and `RevokeUserSessions` without altering M2M behavior. Breaking change from email-keyed sessions: `ExchangeSession` and `RevokeUserSessions` follow the provider-specific session identity contract (`Session.ValidateIdentity()`), where OIDC keys on `sub`, OpenID 2.0 keys on short `u1_sso_id` and omits `sub`, and legacy or inconsistent sessions fail closed with `Unauthenticated`.
+`ExchangeToken` SHALL coexist with `ExchangeSession` and `RevokeUserSessions` without altering M2M behavior. Breaking change from email-keyed sessions: `ExchangeSession` and `RevokeUserSessions` follow `Session.ValidateIdentity()`, where OIDC keys on `sub`, OpenID 2.0 derives deterministic UUIDv5 `sub` from short `u1_sso_id`, and legacy or inconsistent sessions fail closed with `Unauthenticated`.
 
 #### Scenario: Compliant ExchangeSession and ExchangeToken requests execute side by side
 - **WHEN** a client calls `ExchangeSession` with a valid cookie for a compliant session alongside `ExchangeToken` M2M calls

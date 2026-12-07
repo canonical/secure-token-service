@@ -45,6 +45,7 @@ func (c *TokenClaims) ToMapClaims() map[string]interface{} {
 	}
 	setString("u1_sso_id", c.U1SsoId)
 	setString("client_id", c.ClientId)
+	setString("scope", c.Scope)
 
 	return m
 }
@@ -75,8 +76,35 @@ func TokenClaimsFromMap(raw map[string]interface{}) *TokenClaims {
 	c.Groups = extractStringSlice(raw["groups"])
 	c.U1SsoId = getStr("u1_sso_id")
 	c.ClientId = getStr("client_id")
+	c.Scope = ExtractScope(raw)
 
 	return c
+}
+
+// ExtractScope normalizes an OAuth2 scope claim into a space-delimited string,
+// accepting either a string or string list in `scope`, or falling back to Ory
+// Hydra's `scp` claim when `scope` is absent.
+func ExtractScope(raw map[string]interface{}) string {
+	if raw == nil {
+		return ""
+	}
+	for _, key := range []string{"scope", "scp"} {
+		v, ok := raw[key]
+		if !ok || v == nil {
+			continue
+		}
+		switch s := v.(type) {
+		case string:
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				return trimmed
+			}
+		default:
+			if parts := extractStringSlice(v); len(parts) > 0 {
+				return strings.Join(parts, " ")
+			}
+		}
+	}
+	return ""
 }
 
 func extractStringSlice(raw interface{}) []string {

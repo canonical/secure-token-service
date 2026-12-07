@@ -6,24 +6,24 @@ Defines the canonical, minimal Protobuf-backed internal ES256 JWT claims contrac
 ## Requirements
 
 ### Requirement: Minimal Protobuf JWT claims schema and additive evolution
-The system SHALL define the internal JWT payload schema in [`api/proto/v1/token.proto`](../../../api/proto/v1/token.proto) (`sts.v1.TokenClaims`) with registered claims (`iss`, `sub`, `aud`, `iat`, `exp`), `email`, `name`, single `tenant`, `groups`, `u1_sso_id`, and `client_id`. `iat` and `exp` SHALL serialize as RFC 7519 JSON numbers, and consumers SHALL decode with `DiscardUnknown: true` for additive evolution.
+The system SHALL define the internal JWT payload schema in [`api/proto/v1/token.proto`](../../../api/proto/v1/token.proto) (`sts.v1.TokenClaims`) with registered claims (`iss`, `sub`, `aud`, `iat`, `exp`), `email`, `name`, single `tenant`, `groups`, `u1_sso_id`, `client_id`, and `scope`. `iat` and `exp` SHALL serialize as RFC 7519 JSON numbers, and consumers SHALL decode with `DiscardUnknown: true` for additive evolution.
 
 #### Scenario: OIDC JWT conforms to TokenClaims and unmarshals with DiscardUnknown
 - **WHEN** `ExchangeSession` mints an internal JWT for an OIDC session with `sub`, `email`, `name`, `tenant`, `groups`, and optional `u1_sso_id`
 - **THEN** the signed JWT payload contains snake_case JSON keys matching `sts.v1.TokenClaims` with numeric `iat` and `exp`
 - **THEN** downstream services unmarshal the decoded JWT JSON payload into `sts.v1.TokenClaims` via `protojson.UnmarshalOptions{DiscardUnknown: true}`, tolerating future additive claims
 
-#### Scenario: M2M JWT conforms to TokenClaims with client_id discriminator
-- **WHEN** `ExchangeToken` exchanges a valid Ory Hydra client credentials token for `backup-worker-daemon`
-- **THEN** the minted JWT conforms to `sts.v1.TokenClaims` with `sub: "backup-worker-daemon"`, `client_id: "backup-worker-daemon"`, and `email: "backup-worker-daemon@serviceaccount.local"` while omitting `name`, `tenant`, `groups`, and `u1_sso_id`
+#### Scenario: M2M JWT conforms to TokenClaims with client_id and optional scope
+- **WHEN** `ExchangeToken` exchanges a valid Ory Hydra client credentials token for `backup-worker-daemon` carrying `scope` or `scp`
+- **THEN** the minted JWT conforms to `sts.v1.TokenClaims` with `sub: "backup-worker-daemon"`, `client_id: "backup-worker-daemon"`, `email: "backup-worker-daemon@serviceaccount.local"`, and space-delimited `scope` while omitting `name`, `tenant`, `groups`, and `u1_sso_id`
 
-### Requirement: Strict omission of absent claims without synthesis
-When minting an internal JWT via `ExchangeSession` or `ExchangeToken`, the system SHALL omit every unset string claim and empty `groups` list rather than synthesizing deterministic UUIDs or placeholder profile values. `sub` SHALL be omitted on OpenID 2.0 sessions; `u1_sso_id` SHALL be omitted when absent; `ExchangeToken` sets `email` to `<client_id>@serviceaccount.local` for downstream compatibility.
+### Requirement: Strict omission of absent claims and OpenID UUIDv5 sub derivation
+When minting an internal JWT via `ExchangeSession` or `ExchangeToken`, the system SHALL omit unset optional claims and empty `groups` lists. OIDC sessions SHALL preserve upstream `sub` verbatim; Ubuntu One OpenID 2.0 sessions SHALL derive a deterministic RFC 4122 UUIDv5 `sub` from short `u1_sso_id` (`uuid5(uuid5(DNS, "sts.canonical.com"), "openid:" + u1_sso_id)`); `ExchangeToken` sets `email` to `<client_id>@serviceaccount.local`.
 
-#### Scenario: Ubuntu One OpenID 2.0 JWT omits sub and unmapped attributes
+#### Scenario: Ubuntu One OpenID 2.0 JWT emits derived UUIDv5 sub and u1_sso_id
 - **WHEN** `ExchangeSession` mints a JWT for an Ubuntu One OpenID 2.0 session
-- **THEN** the minted JWT omits `sub`, `tenant`, `groups`, `client_id`, and legacy `claimed_id`
-- **THEN** the minted JWT populates `email`, short `u1_sso_id`, and optional `name`
+- **THEN** the minted JWT populates `sub` with the deterministic UUIDv5 derived from short `u1_sso_id`, plus `email`, short `u1_sso_id`, and optional `name`
+- **THEN** unset optional claims (`tenant`, `groups`, `client_id`, `scope`, and legacy `claimed_id`) are omitted
 
 #### Scenario: OIDC JWT without U1SSO identifier omits u1_sso_id
 - **WHEN** `ExchangeSession` mints a JWT for an OIDC session whose ID token did not include `OIDC_U1_SSO_ID_CLAIM`

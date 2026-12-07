@@ -101,6 +101,7 @@ checks:
         - repeated string groups
         - string u1_sso_id
         - string client_id
+        - string scope
     - id: token_claims_go_helpers
       path: api/proto/v1/token_claims.go
       needles:
@@ -139,13 +140,15 @@ checks:
       path: internal/grpc/server.go
       needles:
         - ValidateIdentity
-        - strings.EqualFold(sess.Provider, "openid")
+        - tc.Sub = subject
     - id: session_identity_validation
       path: internal/session/store.go
       needles:
         - ValidateIdentity
         - ErrInvalidSessionIdentity
         - IsValidU1SSOID
+        - DeriveSubUUID
+        - SubjectNamespace
     - id: session_extend_unified_expiry
       path: cmd/sts/extend_sessions.go
       needles:

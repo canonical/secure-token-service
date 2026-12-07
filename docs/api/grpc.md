@@ -95,9 +95,10 @@ Exchanges an opaque session cookie for a signed internal JWT containing user ide
 }
 ```
 
-**JWT Claims Example (Ubuntu One OpenID 2.0 session — `sub` omitted)**:
+**JWT Claims Example (Ubuntu One OpenID 2.0 session — `sub` is deterministic UUIDv5 derived from `u1_sso_id`)**:
 ```json
 {
+  "sub": "c6f3e2a1-9b8d-5c4e-8f1a-2b3c4d5e6f70",
   "iss": "https://sts.example.com",
   "aud": "internal-services",
   "exp": 1234567890,
@@ -132,6 +133,7 @@ Exchanges an upstream IdP access token (issued via OAuth2 client credentials gra
    - `sub`: `<client_id>`
    - `client_id`: `<client_id>`
    - `email`: `<client_id>@serviceaccount.local`
+   - `scope`: space-delimited OAuth2 scope normalized from upstream `scope` or Hydra `scp` (omitted when absent)
    - `exp`: Clamped to `min(configured_sts_expiry, upstream_remaining_validity)`
 
 ### Request
@@ -162,6 +164,7 @@ Exchanges an upstream IdP access token (issued via OAuth2 client credentials gra
   "sub": "service-client-123",
   "client_id": "service-client-123",
   "email": "service-client-123@serviceaccount.local",
+  "scope": "read write",
   "iss": "https://sts.example.com",
   "aud": "internal-services",
   "exp": 1728410000,

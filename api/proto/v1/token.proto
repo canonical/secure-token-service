@@ -14,10 +14,11 @@ option go_package = "github.com/canonical/secure-token-service/api/proto/v1;stsv
 // - Registered timestamps (iat, exp) are emitted as RFC 7519 JSON numbers
 //   (Unix seconds).
 // - Unset fields and empty slices are omitted from minted JWT payloads;
-//   `sub` is omitted on OpenID 2.0 sessions, `u1_sso_id` is omitted when
-//   absent, and `ExchangeToken` sets `email` to `<client_id>@serviceaccount.local`.
+//   `sub` is always emitted (upstream OIDC `sub`, deterministic UUIDv5 derived
+//   from `u1_sso_id` for OpenID 2.0, or `client_id` for M2M), `u1_sso_id` is
+//   omitted when absent, and `ExchangeToken` sets `email` to `<client_id>@serviceaccount.local`.
 // - `client_id` present indicates a machine-to-machine (ExchangeToken) JWT;
-//   human sessions carry `sub` (OIDC) or `u1_sso_id` (Ubuntu One OpenID 2.0).
+//   human sessions carry `sub` (and `u1_sso_id` on OpenID 2.0 or when present in OIDC).
 // - Each human session is bound to at most a single `tenant`.
 // - Schema evolution is additive: consumers MUST ignore unknown claims
 //   (e.g., `protojson.UnmarshalOptions{DiscardUnknown: true}`).
@@ -36,6 +37,7 @@ message TokenClaims {
   repeated string groups = 21;
   string u1_sso_id = 31;
 
-  // Machine-to-machine discriminator (present on ExchangeToken JWTs).
+  // Machine-to-machine fields (present on ExchangeToken JWTs).
   string client_id = 40;
+  string scope = 41;
 }

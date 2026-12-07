@@ -241,7 +241,7 @@ sequenceDiagram
 2. Client or API Gateway sends raw access token to `ExchangeToken` RPC
 3. STS validates token against preemptively cached upstream JWKS (RS256)
 4. STS validates expiration (rejects if remaining lifetime < 60s) and clamps internal TTL to upstream validity
-5. STS mints internal ES256 JWT (`sts.v1.TokenClaims`) with `sub: <client_id>`, `client_id: <client_id>`, and synthetic `email: <client_id>@serviceaccount.local`
+5. STS mints internal ES256 JWT (`sts.v1.TokenClaims`) with `sub: <client_id>`, `client_id: <client_id>`, synthetic `email: <client_id>@serviceaccount.local`, and optional `scope`
 6. Downstream microservices verify STS JWT using STS JWKS (`/.well-known/jwks.json`)
 
 **Usage with grpcurl**:
@@ -1137,7 +1137,7 @@ message ExchangeResponse {
 }
 ```
 
-*(Unset fields are omitted. Ubuntu One OpenID 2.0 sessions omit `sub` and populate `email` and short `u1_sso_id` extracted from signed `openid.claimed_id`.)*
+*(Unset fields are omitted. Ubuntu One OpenID 2.0 sessions derive deterministic RFC 4122 UUIDv5 `sub` via `uuid5(uuid5(DNS, "sts.canonical.com"), "openid:" + u1_sso_id)` alongside `email` and short `u1_sso_id` extracted from signed `openid.claimed_id`.)*
 
 
 #### ExchangeToken
@@ -1168,7 +1168,8 @@ message ExchangeResponse {
   "aud": "internal-services",
   "iat": 1728409400,
   "exp": 1728410000,
-  "email": "client-id@serviceaccount.local"
+  "email": "client-id@serviceaccount.local",
+  "scope": "read write"
 }
 ```
 

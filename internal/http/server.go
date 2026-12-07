@@ -637,18 +637,21 @@ func (s *Server) handleOpenIDCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. Extract user ID
-	userID, err := claims.UserID()
-	if err != nil || userID == "" {
+	// 3. Extract short u1_sso_id and derive deterministic UUIDv5 sub
+	u1SSOID, err := claims.UserID()
+	if err != nil || u1SSOID == "" {
 		s.logger(r.Context()).Error("failed to extract user ID from OpenID claims", zap.Error(err))
 		http.Error(w, "Failed to extract user ID from claims", http.StatusBadRequest)
 		return
 	}
 
+	derivedSub := session.DeriveSubUUID("openid", u1SSOID)
 	normalizedClaims := claims.NormalizedClaims()
+	normalizedClaims["sub"] = derivedSub
 
 	s.logger(r.Context()).Info("OpenID authenticated user",
-		zap.String("user_id", userID),
+		zap.String("user_id", derivedSub),
+		zap.String("u1_sso_id", u1SSOID),
 		zap.String("email", claims.Email),
 		zap.String("claimed_id", claims.ClaimedID))
 
@@ -659,7 +662,7 @@ func (s *Server) handleOpenIDCallback(w http.ResponseWriter, r *http.Request) {
 
 	sess := &session.Session{
 		SessionID: sessionID,
-		UserID:    userID,
+		UserID:    derivedSub,
 		Provider:  "openid",
 		Claims:    normalizedClaims,
 		CreatedAt: now,
@@ -1112,10 +1115,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isOpenID := strings.EqualFold(sess.Provider, "openid")
-	user := &meUser{}
-	if !isOpenID {
-		user.ID = strings.TrimSpace(sess.UserID)
+	user := &meUser{
+		ID: strings.TrimSpace(sess.UserID),
 	}
 	if email := stringClaim(sess.Claims, "email"); email != "" {
 		user.Email = email

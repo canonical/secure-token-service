@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/valkey-io/valkey-go"
 )
 
@@ -20,6 +21,18 @@ var ErrSessionNotFound = errors.New("session not found")
 
 // ErrInvalidSessionIdentity is returned when a stored session fails identity contract validation.
 var ErrInvalidSessionIdentity = errors.New("invalid session identity")
+
+// SubjectNamespace is the fixed RFC 4122 UUIDv5 namespace used to derive
+// deterministic UUID subjects for Ubuntu One OpenID 2.0 logins.
+var SubjectNamespace = uuid.NewSHA1(uuid.NameSpaceDNS, []byte("sts.canonical.com"))
+
+// DeriveSubUUID deterministically derives an RFC 4122 UUIDv5 subject scoped by
+// provider (e.g. "openid") and raw identifier (e.g. short u1_sso_id).
+func DeriveSubUUID(provider, rawID string) string {
+	p := strings.ToLower(strings.TrimSpace(provider))
+	id := strings.TrimSpace(rawID)
+	return uuid.NewSHA1(SubjectNamespace, []byte(p+":"+id)).String()
+}
 
 // Session represents a user session with upstream tokens.
 type Session struct {
@@ -87,14 +100,16 @@ func (s *Session) ValidateIdentity() error {
 		return nil
 	case "openid":
 		u1 := trimmedClaim(s.Claims, "u1_sso_id")
-		if u1 == "" || u1 != userID || !IsValidU1SSOID(u1) {
-			return fmt.Errorf("%w: openid session missing valid matching u1_sso_id", ErrInvalidSessionIdentity)
+		if u1 == "" || !IsValidU1SSOID(u1) {
+			return fmt.Errorf("%w: openid session missing valid u1_sso_id", ErrInvalidSessionIdentity)
 		}
 		if trimmedClaim(s.Claims, "email") == "" {
 			return fmt.Errorf("%w: openid session missing email claim", ErrInvalidSessionIdentity)
 		}
-		if trimmedClaim(s.Claims, "sub") != "" {
-			return fmt.Errorf("%w: openid session must not carry a sub claim", ErrInvalidSessionIdentity)
+		expected := DeriveSubUUID("openid", u1)
+		sub := trimmedClaim(s.Claims, "sub")
+		if sub != expected || userID != expected {
+			return fmt.Errorf("%w: openid session sub/user_id does not match derived u1_sso_id uuid", ErrInvalidSessionIdentity)
 		}
 		return nil
 	default:

@@ -31,10 +31,11 @@ const (
 //   - Registered timestamps (iat, exp) are emitted as RFC 7519 JSON numbers
 //     (Unix seconds).
 //   - Unset fields and empty slices are omitted from minted JWT payloads;
-//     `sub` is omitted on OpenID 2.0 sessions, `u1_sso_id` is omitted when
-//     absent, and `ExchangeToken` sets `email` to `<client_id>@serviceaccount.local`.
+//     `sub` is always emitted (upstream OIDC `sub`, deterministic UUIDv5 derived
+//     from `u1_sso_id` for OpenID 2.0, or `client_id` for M2M), `u1_sso_id` is
+//     omitted when absent, and `ExchangeToken` sets `email` to `<client_id>@serviceaccount.local`.
 //   - `client_id` present indicates a machine-to-machine (ExchangeToken) JWT;
-//     human sessions carry `sub` (OIDC) or `u1_sso_id` (Ubuntu One OpenID 2.0).
+//     human sessions carry `sub` (and `u1_sso_id` on OpenID 2.0 or when present in OIDC).
 //   - Each human session is bound to at most a single `tenant`.
 //   - Schema evolution is additive: consumers MUST ignore unknown claims
 //     (e.g., `protojson.UnmarshalOptions{DiscardUnknown: true}`).
@@ -52,8 +53,9 @@ type TokenClaims struct {
 	Tenant  string   `protobuf:"bytes,20,opt,name=tenant,proto3" json:"tenant,omitempty"`
 	Groups  []string `protobuf:"bytes,21,rep,name=groups,proto3" json:"groups,omitempty"`
 	U1SsoId string   `protobuf:"bytes,31,opt,name=u1_sso_id,json=u1SsoId,proto3" json:"u1_sso_id,omitempty"`
-	// Machine-to-machine discriminator (present on ExchangeToken JWTs).
+	// Machine-to-machine fields (present on ExchangeToken JWTs).
 	ClientId      string `protobuf:"bytes,40,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	Scope         string `protobuf:"bytes,41,opt,name=scope,proto3" json:"scope,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -165,11 +167,18 @@ func (x *TokenClaims) GetClientId() string {
 	return ""
 }
 
+func (x *TokenClaims) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
 var File_api_proto_v1_token_proto protoreflect.FileDescriptor
 
 const file_api_proto_v1_token_proto_rawDesc = "" +
 	"\n" +
-	"\x18api/proto/v1/token.proto\x12\x06sts.v1\"\xfa\x01\n" +
+	"\x18api/proto/v1/token.proto\x12\x06sts.v1\"\x90\x02\n" +
 	"\vTokenClaims\x12\x10\n" +
 	"\x03iss\x18\x01 \x01(\tR\x03iss\x12\x10\n" +
 	"\x03sub\x18\x02 \x01(\tR\x03sub\x12\x10\n" +
@@ -182,7 +191,8 @@ const file_api_proto_v1_token_proto_rawDesc = "" +
 	"\x06tenant\x18\x14 \x01(\tR\x06tenant\x12\x16\n" +
 	"\x06groups\x18\x15 \x03(\tR\x06groups\x12\x1a\n" +
 	"\tu1_sso_id\x18\x1f \x01(\tR\au1SsoId\x12\x1b\n" +
-	"\tclient_id\x18( \x01(\tR\bclientIdB>Z<github.com/canonical/secure-token-service/api/proto/v1;stsv1b\x06proto3"
+	"\tclient_id\x18( \x01(\tR\bclientId\x12\x14\n" +
+	"\x05scope\x18) \x01(\tR\x05scopeB>Z<github.com/canonical/secure-token-service/api/proto/v1;stsv1b\x06proto3"
 
 var (
 	file_api_proto_v1_token_proto_rawDescOnce sync.Once

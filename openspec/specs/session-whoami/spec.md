@@ -6,17 +6,17 @@ Defines the browser-facing `GET /auth/me` endpoint so same-origin web clients ca
 ## Requirements
 
 ### Requirement: Cookie-authenticated current user lookup
-Breaking change: when a client calls `GET /auth/me` with a valid `session_id` cookie, the system SHALL validate the cookie and session identity contract without requiring a JWT and return `200 OK` with `authenticated: true` and minimal public user fields (optional `id`, `email`, `name`, `tenant`, and short `u1_sso_id`). `user.id` SHALL match JWT `sub` (OIDC `sub`) and SHALL be omitted for OpenID 2.0 sessions.
+Breaking change: when a client calls `GET /auth/me` with a valid `session_id` cookie, the system SHALL validate the cookie and session identity contract without requiring a JWT and return `200 OK` with `authenticated: true` and minimal public user fields (`id`, optional `email`, `name`, `tenant`, and short `u1_sso_id`). `user.id` SHALL match JWT `sub` (upstream OIDC `sub`, or deterministic UUIDv5 derived from `u1_sso_id` for OpenID 2.0 sessions).
 
 #### Scenario: Authenticated OIDC session with full profile, tenant, and u1_sso_id
 - **WHEN** a browser sends `GET /auth/me` with a valid `session_id` cookie for an OIDC session containing `sub`, `email`, short `u1_sso_id`, `name`, and `tenant`
 - **THEN** the system returns `200 OK` with `Content-Type: application/json`
 - **THEN** the JSON body contains `authenticated: true` and `user` with `id` (OIDC `sub`), `email`, `u1_sso_id`, `name`, and `tenant`
 
-#### Scenario: Authenticated Ubuntu One OpenID session omits id and tenant
-- **WHEN** a browser sends `GET /auth/me` with a valid `session_id` cookie for an Ubuntu One OpenID session that has short `u1_sso_id`, `email`, and `name` but no `tenant`
-- **THEN** the system returns `200 OK` with `Content-Type: application/json` and `user` containing `u1_sso_id`, `email`, and `name`
-- **THEN** both `id` and `tenant` keys are omitted from `user`
+#### Scenario: Authenticated Ubuntu One OpenID session exposes derived UUID id and u1_sso_id
+- **WHEN** a browser sends `GET /auth/me` with a valid `session_id` cookie for an Ubuntu One OpenID session that has derived UUIDv5 `sub`, short `u1_sso_id`, `email`, and `name` but no `tenant`
+- **THEN** the system returns `200 OK` with `Content-Type: application/json` and `user` containing `id` (the derived UUIDv5 `sub`), `u1_sso_id`, `email`, and `name`
+- **THEN** the `tenant` key is omitted from `user`
 
 #### Scenario: Minimal OIDC session omits absent optional fields
 - **WHEN** a browser sends `GET /auth/me` with a valid OIDC session containing only `sub` and `email`
