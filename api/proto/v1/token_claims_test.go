@@ -13,16 +13,16 @@ import (
 
 func TestTokenClaims_ToMapClaimsAndProtojsonRoundTrip(t *testing.T) {
 	in := &TokenClaims{
-		Iss:     "https://sts.example.com",
-		Sub:     "a1b2c3d4-e5f6-4789-abcd-ef1234567890",
-		Aud:     "internal-services",
-		Iat:     1700000000,
-		Exp:     1700003600,
-		Email:   "alice@canonical.com",
-		Name:    "Alice Smith",
-		Tenant:  "canonical",
-		Groups:  []string{"admins", "  platform  ", ""},
-		U1SsoId: "Xb6LTdm",
+		Iss:      "https://sts.example.com",
+		Sub:      "a1b2c3d4-e5f6-4789-abcd-ef1234567890",
+		Aud:      "internal-services",
+		Iat:      1700000000,
+		Exp:      1700003600,
+		Email:    "alice@canonical.com",
+		Name:     "Alice Smith",
+		TenantId: "canonical",
+		Groups:   []string{"admins", "  platform  ", ""},
+		U1SsoId:  "Xb6LTdm",
 	}
 
 	m := in.ToMapClaims()
@@ -51,14 +51,14 @@ func TestTokenClaims_ToMapClaimsAndProtojsonRoundTrip(t *testing.T) {
 		t.Fatalf("protojson.Unmarshal failed on JWT JSON %s: %v", string(rawJSON), err)
 	}
 	if decoded.Sub != in.Sub || decoded.Email != in.Email || decoded.Name != in.Name ||
-		decoded.Tenant != in.Tenant || decoded.U1SsoId != in.U1SsoId ||
+		decoded.TenantId != in.TenantId || decoded.U1SsoId != in.U1SsoId ||
 		decoded.Iat != in.Iat || decoded.Exp != in.Exp || !reflect.DeepEqual(decoded.Groups, wantGroups) {
 		t.Fatalf("protojson round-trip mismatch: got %+v", &decoded)
 	}
 }
 
 func TestTokenClaims_OmitsUnsetFields(t *testing.T) {
-	// OpenID 2.0 shape: no sub, no tenant, empty groups, extra unmapped keys ignored.
+	// OpenID 2.0 shape: no sub, no tenant_id, empty groups, extra unmapped keys ignored.
 	c := TokenClaimsFromMap(map[string]interface{}{
 		"email":        "u1@canonical.com",
 		"u1_sso_id":    "Xb6LTdm",
@@ -69,7 +69,7 @@ func TestTokenClaims_OmitsUnsetFields(t *testing.T) {
 	})
 
 	m := c.ToMapClaims()
-	for _, omitted := range []string{"sub", "tenant", "groups", "claimed_id", "name", "client_id", "scope", "nickname", "idp_provider"} {
+	for _, omitted := range []string{"sub", "tenant", "tenant_id", "groups", "claimed_id", "name", "client_id", "scope", "nickname", "idp_provider"} {
 		if _, exists := m[omitted]; exists {
 			t.Errorf("expected %q to be omitted, got %v", omitted, m[omitted])
 		}

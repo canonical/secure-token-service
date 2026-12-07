@@ -6,22 +6,22 @@ Defines the browser-facing `GET /auth/me` endpoint so same-origin web clients ca
 ## Requirements
 
 ### Requirement: Cookie-authenticated current user lookup
-Breaking change: when a client calls `GET /auth/me` with a valid `session_id` cookie, the system SHALL validate the cookie and session identity contract without requiring a JWT and return `200 OK` with `authenticated: true` and minimal public user fields (`id`, optional `email`, `name`, `tenant`, and short `u1_sso_id`). `user.id` SHALL match JWT `sub` (upstream OIDC `sub`, or deterministic UUIDv5 derived from `u1_sso_id` for OpenID 2.0 sessions).
+Breaking change: when a client calls `GET /auth/me` with a valid `session_id` cookie, the system SHALL validate the cookie and session identity contract without requiring a JWT and return `200 OK` with `authenticated: true` and minimal public user fields (`id`, optional `email`, `name`, `tenant_id`, and short `u1_sso_id`). `user.id` SHALL match JWT `sub` (upstream OIDC `sub`, or deterministic UUIDv5 derived from `u1_sso_id` for OpenID 2.0 sessions).
 
-#### Scenario: Authenticated OIDC session with full profile, tenant, and u1_sso_id
-- **WHEN** a browser sends `GET /auth/me` with a valid `session_id` cookie for an OIDC session containing `sub`, `email`, short `u1_sso_id`, `name`, and `tenant`
+#### Scenario: Authenticated OIDC session with full profile, tenant_id, and u1_sso_id
+- **WHEN** a browser sends `GET /auth/me` with a valid `session_id` cookie for an OIDC session containing `sub`, `email`, short `u1_sso_id`, `name`, and `tenant_id`
 - **THEN** the system returns `200 OK` with `Content-Type: application/json`
-- **THEN** the JSON body contains `authenticated: true` and `user` with `id` (OIDC `sub`), `email`, `u1_sso_id`, `name`, and `tenant`
+- **THEN** the JSON body contains `authenticated: true` and `user` with `id` (OIDC `sub`), `email`, `u1_sso_id`, `name`, and `tenant_id`
 
 #### Scenario: Authenticated Ubuntu One OpenID session exposes derived UUID id and u1_sso_id
-- **WHEN** a browser sends `GET /auth/me` with a valid `session_id` cookie for an Ubuntu One OpenID session that has derived UUIDv5 `sub`, short `u1_sso_id`, `email`, and `name` but no `tenant`
+- **WHEN** a browser sends `GET /auth/me` with a valid `session_id` cookie for an Ubuntu One OpenID session that has derived UUIDv5 `sub`, short `u1_sso_id`, `email`, and `name` but no `tenant_id`
 - **THEN** the system returns `200 OK` with `Content-Type: application/json` and `user` containing `id` (the derived UUIDv5 `sub`), `u1_sso_id`, `email`, and `name`
-- **THEN** the `tenant` key is omitted from `user`
+- **THEN** the `tenant_id` key is omitted from `user`
 
 #### Scenario: Minimal OIDC session omits absent optional fields
 - **WHEN** a browser sends `GET /auth/me` with a valid OIDC session containing only `sub` and `email`
 - **THEN** the system returns `200 OK` with `authenticated: true` and `user` containing `id` and `email`
-- **THEN** optional fields `name`, `tenant`, and `u1_sso_id` are omitted without error
+- **THEN** optional fields `name`, `tenant_id`, and `u1_sso_id` are omitted without error
 
 ### Requirement: Unauthenticated and degraded-store handling
 When `GET /auth/me` receives a missing, malformed, tampered, or expired `session_id` cookie, a missing or revoked session, or a legacy/inconsistent session failing identity validation, the system SHALL return `401 Unauthorized` with JSON `{ "authenticated": false }` and SHALL NOT modify cookies. If the session store is unreachable, the system SHALL return `503 Service Unavailable`.
@@ -56,4 +56,4 @@ The system SHALL set `Cache-Control: no-store`, `Vary: Cookie`, and `X-Content-T
 
 #### Scenario: Sensitive tokens and extra claims excluded
 - **WHEN** a session contains upstream OAuth2 tokens (`access_token`, `id_token`, `refresh_token`) and additional claims such as `nickname` or `preferred_username`
-- **THEN** the `GET /auth/me` response contains only `authenticated` and the minimal `user` fields (optional `id`, `email`, `name`, `tenant`, and `u1_sso_id`)
+- **THEN** the `GET /auth/me` response contains only `authenticated` and the minimal `user` fields (`id` and optional `email`, `name`, `tenant_id`, and `u1_sso_id`)

@@ -31,7 +31,7 @@ func (c *TokenClaims) ToMapClaims() map[string]interface{} {
 
 	setString("email", c.Email)
 	setString("name", c.Name)
-	setString("tenant", c.Tenant)
+	setString("tenant_id", c.TenantId)
 	if len(c.Groups) > 0 {
 		groups := make([]string, 0, len(c.Groups))
 		for _, g := range c.Groups {
@@ -72,7 +72,7 @@ func TokenClaimsFromMap(raw map[string]interface{}) *TokenClaims {
 	c.Aud = getStr("aud")
 	c.Email = getStr("email")
 	c.Name = getStr("name")
-	c.Tenant = getStr("tenant")
+	c.TenantId = getStr("tenant_id")
 	c.Groups = extractStringSlice(raw["groups"])
 	c.U1SsoId = getStr("u1_sso_id")
 	c.ClientId = getStr("client_id")

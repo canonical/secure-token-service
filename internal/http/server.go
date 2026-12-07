@@ -69,7 +69,7 @@ func WithSessionExpiry(expiry time.Duration) ServerOption {
 	}
 }
 
-// WithTenantClaim sets the OIDC ID token claim name mapped to the normalized "tenant" claim.
+// WithTenantClaim sets the OIDC ID token claim name mapped to the normalized "tenant_id" claim.
 func WithTenantClaim(claim string) ServerOption {
 	return func(s *Server) {
 		s.tenantClaim = strings.TrimSpace(claim)
@@ -110,7 +110,7 @@ type Server struct {
 
 const (
 	defaultAuthProvider = "oidc"
-	defaultTenantClaim  = "tenant"
+	defaultTenantClaim  = "tenant_id"
 	defaultGroupsClaim  = "groups"
 	defaultU1SSOIDClaim = "u1_sso_id"
 )
@@ -940,11 +940,11 @@ type meResponse struct {
 }
 
 type meUser struct {
-	ID      string `json:"id,omitempty"`
-	Email   string `json:"email,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Tenant  string `json:"tenant,omitempty"`
-	U1SSOID string `json:"u1_sso_id,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Email    string `json:"email,omitempty"`
+	Name     string `json:"name,omitempty"`
+	TenantID string `json:"tenant_id,omitempty"`
+	U1SSOID  string `json:"u1_sso_id,omitempty"`
 }
 
 func (s *Server) effectiveTenantClaim() string {
@@ -1032,7 +1032,7 @@ func (s *Server) normalizeOIDCClaims(ctx context.Context, raw map[string]interfa
 	if rawVal, exists := raw[tenantKey]; exists {
 		if tenantStr, ok := rawVal.(string); ok {
 			if trimmed := strings.TrimSpace(tenantStr); trimmed != "" {
-				claims["tenant"] = trimmed
+				claims["tenant_id"] = trimmed
 			}
 		} else if rawVal != nil {
 			s.logger(ctx).Debug("ignoring non-string OIDC tenant claim", zap.String("claim", tenantKey))
@@ -1124,8 +1124,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if name := stringClaim(sess.Claims, "name"); name != "" {
 		user.Name = name
 	}
-	if tenant := stringClaim(sess.Claims, "tenant"); tenant != "" {
-		user.Tenant = tenant
+	if tenantID := stringClaim(sess.Claims, "tenant_id"); tenantID != "" {
+		user.TenantID = tenantID
 	}
 	if u1SSOID := stringClaim(sess.Claims, "u1_sso_id"); u1SSOID != "" {
 		user.U1SSOID = u1SSOID

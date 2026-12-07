@@ -36,7 +36,7 @@ const (
 //     omitted when absent, and `ExchangeToken` sets `email` to `<client_id>@serviceaccount.local`.
 //   - `client_id` present indicates a machine-to-machine (ExchangeToken) JWT;
 //     human sessions carry `sub` (and `u1_sso_id` on OpenID 2.0 or when present in OIDC).
-//   - Each human session is bound to at most a single `tenant`.
+//   - Each human session is bound to at most a single `tenant_id`.
 //   - Schema evolution is additive: consumers MUST ignore unknown claims
 //     (e.g., `protojson.UnmarshalOptions{DiscardUnknown: true}`).
 type TokenClaims struct {
@@ -48,11 +48,11 @@ type TokenClaims struct {
 	Iat int64  `protobuf:"varint,4,opt,name=iat,proto3" json:"iat,omitempty"`
 	Exp int64  `protobuf:"varint,5,opt,name=exp,proto3" json:"exp,omitempty"`
 	// Identity, profile, and authorization context.
-	Email   string   `protobuf:"bytes,10,opt,name=email,proto3" json:"email,omitempty"`
-	Name    string   `protobuf:"bytes,11,opt,name=name,proto3" json:"name,omitempty"`
-	Tenant  string   `protobuf:"bytes,20,opt,name=tenant,proto3" json:"tenant,omitempty"`
-	Groups  []string `protobuf:"bytes,21,rep,name=groups,proto3" json:"groups,omitempty"`
-	U1SsoId string   `protobuf:"bytes,31,opt,name=u1_sso_id,json=u1SsoId,proto3" json:"u1_sso_id,omitempty"`
+	Email    string   `protobuf:"bytes,10,opt,name=email,proto3" json:"email,omitempty"`
+	Name     string   `protobuf:"bytes,11,opt,name=name,proto3" json:"name,omitempty"`
+	TenantId string   `protobuf:"bytes,20,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Groups   []string `protobuf:"bytes,21,rep,name=groups,proto3" json:"groups,omitempty"`
+	U1SsoId  string   `protobuf:"bytes,31,opt,name=u1_sso_id,json=u1SsoId,proto3" json:"u1_sso_id,omitempty"`
 	// Machine-to-machine fields (present on ExchangeToken JWTs).
 	ClientId      string `protobuf:"bytes,40,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
 	Scope         string `protobuf:"bytes,41,opt,name=scope,proto3" json:"scope,omitempty"`
@@ -139,9 +139,9 @@ func (x *TokenClaims) GetName() string {
 	return ""
 }
 
-func (x *TokenClaims) GetTenant() string {
+func (x *TokenClaims) GetTenantId() string {
 	if x != nil {
-		return x.Tenant
+		return x.TenantId
 	}
 	return ""
 }
@@ -178,7 +178,7 @@ var File_api_proto_v1_token_proto protoreflect.FileDescriptor
 
 const file_api_proto_v1_token_proto_rawDesc = "" +
 	"\n" +
-	"\x18api/proto/v1/token.proto\x12\x06sts.v1\"\x90\x02\n" +
+	"\x18api/proto/v1/token.proto\x12\x06sts.v1\"\x95\x02\n" +
 	"\vTokenClaims\x12\x10\n" +
 	"\x03iss\x18\x01 \x01(\tR\x03iss\x12\x10\n" +
 	"\x03sub\x18\x02 \x01(\tR\x03sub\x12\x10\n" +
@@ -187,8 +187,8 @@ const file_api_proto_v1_token_proto_rawDesc = "" +
 	"\x03exp\x18\x05 \x01(\x03R\x03exp\x12\x14\n" +
 	"\x05email\x18\n" +
 	" \x01(\tR\x05email\x12\x12\n" +
-	"\x04name\x18\v \x01(\tR\x04name\x12\x16\n" +
-	"\x06tenant\x18\x14 \x01(\tR\x06tenant\x12\x16\n" +
+	"\x04name\x18\v \x01(\tR\x04name\x12\x1b\n" +
+	"\ttenant_id\x18\x14 \x01(\tR\btenantId\x12\x16\n" +
 	"\x06groups\x18\x15 \x03(\tR\x06groups\x12\x1a\n" +
 	"\tu1_sso_id\x18\x1f \x01(\tR\au1SsoId\x12\x1b\n" +
 	"\tclient_id\x18( \x01(\tR\bclientId\x12\x14\n" +

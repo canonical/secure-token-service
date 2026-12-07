@@ -860,11 +860,11 @@ func TestExtractClaims_SignedOnlyAndNoUnsignedFallback(t *testing.T) {
 		"openid.ax.value.first": {"Alice"},
 		"openid.signed":         {"claimed_id,ns.ax,ax.type.email,ax.value.email,ax.type.first,ax.value.first"},
 		// Unsigned injected parameters must be ignored.
-		"openid.sreg.nickname": {"spoofed-nick"},
-		"openid.sreg.tenant":   {"target-org"},
-		"tenant":               {"target-org"},
-		"email":                {"spoofed@evil.com"},
-		"openid.fullname":      {"Spoofed Name"},
+		"openid.sreg.nickname":  {"spoofed-nick"},
+		"openid.sreg.tenant_id": {"target-org"},
+		"tenant_id":             {"target-org"},
+		"email":                 {"spoofed@evil.com"},
+		"openid.fullname":       {"Spoofed Name"},
 	}
 
 	claims := openid.ExtractClaims(q)
@@ -888,8 +888,8 @@ func TestExtractClaims_SignedOnlyAndNoUnsignedFallback(t *testing.T) {
 	if _, hasGiven := norm["given_name"]; hasGiven {
 		t.Errorf("expected given_name to be omitted from NormalizedClaims, got %v", norm["given_name"])
 	}
-	if _, hasTenant := norm["tenant"]; hasTenant {
-		t.Errorf("unexpected tenant in OpenID NormalizedClaims: %v", norm["tenant"])
+	if _, hasTenant := norm["tenant_id"]; hasTenant {
+		t.Errorf("unexpected tenant_id in OpenID NormalizedClaims: %v", norm["tenant_id"])
 	}
 }
 

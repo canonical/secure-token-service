@@ -6,7 +6,7 @@ Defines self-service HTTP endpoints (`GET /auth/sessions`, `DELETE /auth/session
 ## Requirements
 
 ### Requirement: Self-service active session listing
-When an authenticated user calls `GET /auth/sessions` with a valid `session_id` cookie passing session identity validation, the system SHALL return `200 OK` listing active sessions indexed under the caller's provider-specific `UserID` (OIDC `sub` or OpenID short `u1_sso_id`). Each item SHALL contain only `session_id`, `provider`, `created_at`, `expires_at` (derived from store TTL), and `is_current`, with `Cache-Control: no-store`, `Vary: Cookie`, and `X-Content-Type-Options: nosniff`.
+When an authenticated user calls `GET /auth/sessions` with a valid `session_id` cookie passing session identity validation, the system SHALL return `200 OK` listing active sessions indexed under the caller's `UserID` (OIDC `sub` or OpenID derived UUIDv5 `sub`). Each item SHALL contain only `session_id`, `provider`, `created_at`, `expires_at` (derived from store TTL), and `is_current`, with `Cache-Control: no-store`, `Vary: Cookie`, and `X-Content-Type-Options: nosniff`.
 
 #### Scenario: User lists multiple open sessions
 - **WHEN** a user with two active OIDC sessions sends `GET /auth/sessions` using session A's valid cookie
@@ -86,7 +86,7 @@ Before processing state-changing cookie routes (`POST /auth/logout`, `DELETE /au
 - **THEN** the system allows the request to proceed
 
 ### Requirement: Bounded route observability and session key contract
-The system SHALL record HTTP metrics for `/auth/sessions/{session_id}` using the parameterized route template instead of raw session IDs. Breaking change: sessions are indexed per provider by `UserID` (OIDC `sub` or OpenID short `u1_sso_id`), so `/auth/sessions*` and gRPC `RevokeUserSessions` operate on that provider-specific `UserID` rather than email, and invalid/legacy sessions SHALL be rejected with `401 Unauthorized`.
+The system SHALL record HTTP metrics for `/auth/sessions/{session_id}` using the parameterized route template instead of raw session IDs. Breaking change: sessions are indexed per provider by `UserID` (OIDC `sub` or OpenID derived UUIDv5 `sub`), so `/auth/sessions*` and gRPC `RevokeUserSessions` operate on that `UserID` rather than email, and invalid/legacy sessions SHALL be rejected with `401 Unauthorized`.
 
 #### Scenario: Single-session revocation emits parameterized route metric
 - **WHEN** a client calls `DELETE /auth/sessions/550e8400-e29b-41d4-a716-446655440000`
@@ -94,4 +94,4 @@ The system SHALL record HTTP metrics for `/auth/sessions/{session_id}` using the
 
 #### Scenario: Logout and gRPC revocation follow provider-specific UserID contract
 - **WHEN** session CRUD endpoints and gRPC `RevokeUserSessions` are invoked
-- **THEN** same-origin browser and non-browser `POST /auth/logout` requests succeed (cross-origin browser requests return `403 Forbidden`) and gRPC `RevokeUserSessions` revokes sessions indexed under the provided OIDC `sub` or OpenID short `u1_sso_id`
+- **THEN** same-origin browser and non-browser `POST /auth/logout` requests succeed (cross-origin browser requests return `403 Forbidden`) and gRPC `RevokeUserSessions` revokes sessions indexed under the provided OIDC `sub` or OpenID derived UUIDv5 `sub`

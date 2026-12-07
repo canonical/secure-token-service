@@ -556,7 +556,7 @@ paths:
       description: |
         Returns minimal public identity for the caller's active `session_id` cookie without exposing upstream tokens.
         Responses include `Cache-Control: no-store`, `Vary: Cookie`, and `X-Content-Type-Options: nosniff`.
-        The `tenant` and `u1_sso_id` fields are populated from `OIDC_TENANT_CLAIM` (default: `tenant`) and `OIDC_U1_SSO_ID_CLAIM` (default: `u1_sso_id`, short ID format without `/` or `:`, or extracted from signed `openid.claimed_id` for OpenID 2.0) when present. Breaking change: `user.id` matches internal JWT `sub` (upstream OIDC `sub`, or deterministic UUIDv5 derived from `u1_sso_id` for OpenID 2.0 sessions).
+        The `tenant_id` and `u1_sso_id` fields are populated from `OIDC_TENANT_CLAIM` (default: `tenant_id`) and `OIDC_U1_SSO_ID_CLAIM` (default: `u1_sso_id`, short ID format without `/` or `:`, or extracted from signed `openid.claimed_id` for OpenID 2.0) when present. Breaking change: `user.id` matches internal JWT `sub` (upstream OIDC `sub`, or deterministic UUIDv5 derived from `u1_sso_id` for OpenID 2.0 sessions).
       tags:
         - Authentication
       security:
@@ -761,9 +761,9 @@ components:
         name:
           type: string
           example: "Alice Smith"
-        tenant:
+        tenant_id:
           type: string
-          description: Normalized tenancy claim (configured via OIDC_TENANT_CLAIM)
+          description: Normalized tenancy identifier claim (configured via OIDC_TENANT_CLAIM)
           example: "canonical"
     JWK:
       type: object

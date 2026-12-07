@@ -19,7 +19,7 @@ option go_package = "github.com/canonical/secure-token-service/api/proto/v1;stsv
 //   omitted when absent, and `ExchangeToken` sets `email` to `<client_id>@serviceaccount.local`.
 // - `client_id` present indicates a machine-to-machine (ExchangeToken) JWT;
 //   human sessions carry `sub` (and `u1_sso_id` on OpenID 2.0 or when present in OIDC).
-// - Each human session is bound to at most a single `tenant`.
+// - Each human session is bound to at most a single `tenant_id`.
 // - Schema evolution is additive: consumers MUST ignore unknown claims
 //   (e.g., `protojson.UnmarshalOptions{DiscardUnknown: true}`).
 message TokenClaims {
@@ -33,7 +33,7 @@ message TokenClaims {
   // Identity, profile, and authorization context.
   string email = 10;
   string name = 11;
-  string tenant = 20;
+  string tenant_id = 20;
   repeated string groups = 21;
   string u1_sso_id = 31;
 

@@ -378,7 +378,7 @@ CREATE INDEX hydra_jwk_kid_idx ON hydra_jwk USING GIN (keydata);
 | `OIDC_CLIENT_ID` | - | OAuth2 client ID |
 | `OIDC_CLIENT_SECRET` | - | OAuth2 client secret |
 | `OIDC_REDIRECT_URL` | `http://localhost:8080/auth/callback` | OAuth2 redirect URI |
-| `OIDC_TENANT_CLAIM` | `tenant` | OIDC ID token claim name mapped to normalized single `tenant` claim |
+| `OIDC_TENANT_CLAIM` | `tenant_id` | OIDC ID token claim name mapped to normalized single `tenant_id` claim |
 | `OIDC_GROUPS_CLAIM` | `groups` | OIDC ID token claim name mapped to normalized `groups` string array claim |
 | `OIDC_U1_SSO_ID_CLAIM` | `u1_sso_id` | OIDC ID token claim name mapped to normalized short `u1_sso_id` claim |
 | `UBUNTU_ONE_OPENID_URL` | `https://login.ubuntu.com/+openid` | Ubuntu One OpenID 2.0 endpoint |
@@ -1131,7 +1131,7 @@ message ExchangeResponse {
   "exp": 1612141200,
   "email": "user@example.com",
   "name": "Alice Smith",
-  "tenant": "canonical",
+  "tenant_id": "canonical",
   "groups": ["admins"],
   "u1_sso_id": "Xb6LTdm"
 }

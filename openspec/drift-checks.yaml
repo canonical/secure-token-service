@@ -97,7 +97,7 @@ checks:
       path: api/proto/v1/token.proto
       needles:
         - message TokenClaims
-        - string tenant
+        - string tenant_id
         - repeated string groups
         - string u1_sso_id
         - string client_id

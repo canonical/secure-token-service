@@ -79,7 +79,7 @@ Exchanges an opaque session cookie for a signed internal JWT containing user ide
 
 **Canonical JWT Claims Schema**: [`api/proto/v1/token.proto`](../../api/proto/v1/token.proto) (`sts.v1.TokenClaims`). Unset claims are omitted; `iat` and `exp` are serialized as RFC 7519 JSON numbers; consumers MUST decode with `DiscardUnknown: true`.
 
-**JWT Claims Example (OIDC session — `u1_sso_id`, `name`, `tenant`, and `groups` omitted when absent)**:
+**JWT Claims Example (OIDC session — `u1_sso_id`, `name`, `tenant_id`, and `groups` omitted when absent)**:
 ```json
 {
   "sub": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
@@ -89,7 +89,7 @@ Exchanges an opaque session cookie for a signed internal JWT containing user ide
   "iat": 1234567800,
   "email": "user@example.com",
   "name": "Alice Smith",
-  "tenant": "canonical",
+  "tenant_id": "canonical",
   "groups": ["admins"],
   "u1_sso_id": "Xb6LTdm"
 }

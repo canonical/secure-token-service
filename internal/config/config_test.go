@@ -114,8 +114,8 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.DefaultAuthProvider != "oidc" {
 		t.Errorf("DefaultAuthProvider = %s, want oidc", cfg.DefaultAuthProvider)
 	}
-	if cfg.OIDCTenantClaim != "tenant" {
-		t.Errorf("OIDCTenantClaim = %s, want tenant", cfg.OIDCTenantClaim)
+	if cfg.OIDCTenantClaim != "tenant_id" {
+		t.Errorf("OIDCTenantClaim = %s, want tenant_id", cfg.OIDCTenantClaim)
 	}
 	if cfg.OIDCU1SSOIDClaim != "u1_sso_id" {
 		t.Errorf("OIDCU1SSOIDClaim = %s, want u1_sso_id", cfg.OIDCU1SSOIDClaim)

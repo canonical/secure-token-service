@@ -54,24 +54,24 @@ Breaking change: when `ExchangeSession` is called with a valid session cookie, t
 - **THEN** the minted internal JWT sets `sub` to the deterministic UUIDv5 derived from `u1_sso_id`, includes `iss`, `aud`, `iat`, `exp`, `email`, short `u1_sso_id`, and optional `name`, and omits legacy `claimed_id`
 
 #### Scenario: gRPC session exchange for OIDC emits sub, email, and optional u1_sso_id
-- **WHEN** `ExchangeSession` is invoked for a valid OIDC session with `sub`, `email`, short `u1_sso_id`, `tenant`, and `groups`
-- **THEN** the minted internal JWT sets `sub` to the OIDC `sub` claim and propagates `email`, `u1_sso_id`, `name`, `tenant`, and `groups`
+- **WHEN** `ExchangeSession` is invoked for a valid OIDC session with `sub`, `email`, short `u1_sso_id`, `tenant_id`, and `groups`
+- **THEN** the minted internal JWT sets `sub` to the OIDC `sub` claim and propagates `email`, `u1_sso_id`, `name`, `tenant_id`, and `groups`
 
 #### Scenario: Legacy or inconsistent session rejected on ExchangeSession
 - **WHEN** `ExchangeSession` is invoked for a session with an unsupported/empty provider, claimless OIDC record, sub-less or mismatched OpenID `sub`/`u1_sso_id`, missing `email`, or URL-formatted `u1_sso_id`
 - **THEN** the system rejects the exchange with gRPC `Unauthenticated` requiring re-authentication
 
 ### Requirement: OIDC identity, tenancy, and groups claim extraction
-When authenticating via OIDC, the system SHALL extract `sub`, `email`, `name` (composed from `given_name` and `family_name` when `name` is absent), single-value `OIDC_TENANT_CLAIM` (default `tenant`), string-array `OIDC_GROUPS_CLAIM` (default `groups`), and short-ID `OIDC_U1_SSO_ID_CLAIM` (default `u1_sso_id`, no `/` or `:`). Unmapped profile claims and malformed optional claims SHALL be ignored.
+When authenticating via OIDC, the system SHALL extract `sub`, `email`, `name` (composed from `given_name` and `family_name` when `name` is absent), single-value `OIDC_TENANT_CLAIM` (default `tenant_id`), string-array `OIDC_GROUPS_CLAIM` (default `groups`), and short-ID `OIDC_U1_SSO_ID_CLAIM` (default `u1_sso_id`, no `/` or `:`). Unmapped profile claims and malformed optional claims SHALL be ignored.
 
-#### Scenario: OIDC ID token contains profile, single tenant, groups, and u1_sso_id claims
-- **WHEN** an OIDC ID token includes `sub`, `email`, `u1_sso_id: "Xb6LTdm"`, `name: "Alice Smith"`, `tenant: "canonical"`, and `groups: ["admins", "platform"]`
-- **THEN** the system stores `sub`, `email`, `u1_sso_id`, `name`, `tenant`, and `groups` in the session record
+#### Scenario: OIDC ID token contains profile, single tenant_id, groups, and u1_sso_id claims
+- **WHEN** an OIDC ID token includes `sub`, `email`, `u1_sso_id: "Xb6LTdm"`, `name: "Alice Smith"`, `tenant_id: "canonical"`, and `groups: ["admins", "platform"]`
+- **THEN** the system stores `sub`, `email`, `u1_sso_id`, `name`, `tenant_id`, and `groups` in the session record
 - **THEN** `ExchangeSession` propagates those claims into minted internal JWTs conforming to `sts.v1.TokenClaims` with `sub` set verbatim to the upstream OIDC `sub`
 
 #### Scenario: Custom configured tenancy, groups, and U1SSO claim names
 - **WHEN** `OIDC_TENANT_CLAIM` is `org`, `OIDC_GROUPS_CLAIM` is `roles`, and `OIDC_U1_SSO_ID_CLAIM` is `ubuntu_one_id`, and the verified ID token contains `org: "engineering"`, `roles: ["devs"]`, and `ubuntu_one_id: "Xb6LTdm"`
-- **THEN** the system stores `tenant: "engineering"`, `groups: ["devs"]`, and `u1_sso_id: "Xb6LTdm"` in the normalized session claims
+- **THEN** the system stores `tenant_id: "engineering"`, `groups: ["devs"]`, and `u1_sso_id: "Xb6LTdm"` in the normalized session claims
 
 #### Scenario: Invalid URL-formatted OIDC u1_sso_id is ignored
 - **WHEN** an OIDC ID token supplies a URL or colon-containing value for `OIDC_U1_SSO_ID_CLAIM` alongside valid `sub` and verified `email`
@@ -82,7 +82,7 @@ When authenticating via OIDC, the system SHALL extract `sub`, `email`, `name` (c
 - **THEN** the system stores composed `name: "Alice Smith"` and omits `given_name` and `family_name` from normalized claims
 
 #### Scenario: OIDC ID token omits optional profile, tenancy, groups, and U1SSO claims
-- **WHEN** an OIDC ID token provides only `sub` and verified `email` and omits `name`, `tenant`, `groups`, and `u1_sso_id`
+- **WHEN** an OIDC ID token provides only `sub` and verified `email` and omits `name`, `tenant_id`, `groups`, and `u1_sso_id`
 - **THEN** the system creates the session without error and omits absent optional claims from the session record
 
 ### Requirement: Unified session expiration across providers

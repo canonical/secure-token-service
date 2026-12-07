@@ -197,7 +197,7 @@ func TestExchangeSession_WithOIDCProfileAndTenantClaims(t *testing.T) {
 				"name":         "Alice Smith",
 				"given_name":   "Alice",
 				"family_name":  "Smith",
-				"tenant":       "canonical",
+				"tenant_id":    "canonical",
 				"groups":       []string{"admins", "platform"},
 				"idp_provider": "oidc",
 			},
@@ -208,7 +208,7 @@ func TestExchangeSession_WithOIDCProfileAndTenantClaims(t *testing.T) {
 		"email":     "alice@canonical.com",
 		"u1_sso_id": "Xb6LTdm",
 		"name":      "Alice Smith",
-		"tenant":    "canonical",
+		"tenant_id": "canonical",
 		"groups":    []string{"admins", "platform"},
 	}
 	keyManager.EXPECT().

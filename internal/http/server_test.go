@@ -2133,7 +2133,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 				"given_name":         "Alice",
 				"family_name":        "Smith",
 				"preferred_username": "alice",
-				"tenant":             "canonical",
+				"tenant_id":          "canonical",
 				"groups":             []interface{}{"admins", " platform ", ""},
 			},
 			wantUserID: "sub-123",
@@ -2142,7 +2142,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 				"email":     "alice@canonical.com",
 				"u1_sso_id": "alice123",
 				"name":      "Alice Smith",
-				"tenant":    "canonical",
+				"tenant_id": "canonical",
 				"groups":    []string{"admins", "platform"},
 			},
 		},
@@ -2166,17 +2166,17 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 				"email":     "bob@canonical.com",
 				"u1_sso_id": "bob456",
 				"name":      "Bob Jones",
-				"tenant":    "engineering",
+				"tenant_id": "engineering",
 				"groups":    []string{"devs"},
 			},
 		},
 		{
 			name:        "minimal claims and non-string tenant and URL-formatted u1_sso_id ignored",
-			tenantClaim: "tenant",
+			tenantClaim: "tenant_id",
 			rawClaims: map[string]interface{}{
 				"sub":       "sub-789",
 				"email":     "carol@canonical.com",
-				"tenant":    []string{"a", "b"},
+				"tenant_id": []string{"a", "b"},
 				"u1_sso_id": "https://login.ubuntu.com/+id/carol789",
 			},
 			wantUserID: "sub-789",
@@ -2187,7 +2187,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 		},
 		{
 			name:        "email_verified string true accepted",
-			tenantClaim: "tenant",
+			tenantClaim: "tenant_id",
 			rawClaims: map[string]interface{}{
 				"sub":            "oidc-sub-str-true",
 				"email":          "dave@canonical.com",
@@ -2201,7 +2201,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 		},
 		{
 			name:        "missing sub despite verified email rejects login without fallback",
-			tenantClaim: "tenant",
+			tenantClaim: "tenant_id",
 			rawClaims: map[string]interface{}{
 				"email":              "alice@canonical.com",
 				"email_verified":     true,
@@ -2212,7 +2212,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 		},
 		{
 			name:        "unverified email_verified=false rejects login without fallback",
-			tenantClaim: "tenant",
+			tenantClaim: "tenant_id",
 			rawClaims: map[string]interface{}{
 				"sub":                "oidc-sub-999",
 				"email":              "victim@canonical.com",
@@ -2225,7 +2225,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 		},
 		{
 			name:        "email_verified string false rejects login without fallback",
-			tenantClaim: "tenant",
+			tenantClaim: "tenant_id",
 			rawClaims: map[string]interface{}{
 				"sub":            "oidc-sub-str-false",
 				"email":          "victim@canonical.com",
@@ -2235,7 +2235,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 		},
 		{
 			name:        "email_verified nil rejects login without fallback",
-			tenantClaim: "tenant",
+			tenantClaim: "tenant_id",
 			rawClaims: map[string]interface{}{
 				"sub":            "oidc-sub-nil",
 				"email":          "victim@canonical.com",
@@ -2245,7 +2245,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 		},
 		{
 			name:        "missing email with sub/preferred_username/nickname rejects login",
-			tenantClaim: "tenant",
+			tenantClaim: "tenant_id",
 			rawClaims: map[string]interface{}{
 				"sub":                "oidc-sub-no-email",
 				"preferred_username": "alice@canonical.com",
@@ -2256,7 +2256,7 @@ func TestHandleCallback_ClaimsNormalizationAndTenant(t *testing.T) {
 		},
 		{
 			name:        "non-list groups and empty groups are omitted",
-			tenantClaim: "tenant",
+			tenantClaim: "tenant_id",
 			rawClaims: map[string]interface{}{
 				"sub":    "sub-empty-groups",
 				"email":  "eve@canonical.com",
@@ -2392,7 +2392,7 @@ func TestHandleMe(t *testing.T) {
 				"email":     "alice@canonical.com",
 				"u1_sso_id": "alice123",
 				"name":      "Alice Smith",
-				"tenant":    "canonical",
+				"tenant_id": "canonical",
 				"nickname":  "alice",
 			},
 		}, nil)
@@ -2415,7 +2415,7 @@ func TestHandleMe(t *testing.T) {
 			t.Errorf("authenticated = %v, want true", body["authenticated"])
 		}
 		user := body["user"].(map[string]interface{})
-		if user["id"] != "oidc-sub-1" || user["email"] != "alice@canonical.com" || user["u1_sso_id"] != "alice123" || user["name"] != "Alice Smith" || user["tenant"] != "canonical" {
+		if user["id"] != "oidc-sub-1" || user["email"] != "alice@canonical.com" || user["u1_sso_id"] != "alice123" || user["name"] != "Alice Smith" || user["tenant_id"] != "canonical" {
 			t.Errorf("unexpected user payload: %#v", user)
 		}
 		for _, forbidden := range []string{"secret-access", "secret-id", "secret-refresh", "sess-1", "nickname"} {
@@ -2469,8 +2469,8 @@ func TestHandleMe(t *testing.T) {
 		if user["email"] != "u1@canonical.com" || user["name"] != "Ubuntu User" {
 			t.Errorf("unexpected user payload: %#v", user)
 		}
-		if _, exists := user["tenant"]; exists {
-			t.Errorf("expected tenant to be omitted, got %#v", user["tenant"])
+		if _, exists := user["tenant_id"]; exists {
+			t.Errorf("expected tenant_id to be omitted, got %#v", user["tenant_id"])
 		}
 	})
 
@@ -2567,7 +2567,7 @@ func TestHandleMe(t *testing.T) {
 		if user["id"] != "oidc-sub-3" || user["email"] != "alice@canonical.com" {
 			t.Errorf("unexpected user payload: %#v", user)
 		}
-		for _, absent := range []string{"name", "tenant", "u1_sso_id"} {
+		for _, absent := range []string{"name", "tenant", "tenant_id", "u1_sso_id"} {
 			if _, exists := user[absent]; exists {
 				t.Errorf("expected %s to be omitted, got %#v", absent, user[absent])
 			}

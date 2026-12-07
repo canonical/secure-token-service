@@ -68,14 +68,14 @@ func TestKeyManager_MintToken_StandardClaimsCannotBeOverwritten(t *testing.T) {
 
 	// Simulate OIDC session claims carrying an upstream opaque "sub" alongside other claims.
 	customClaims := map[string]interface{}{
-		"sub":    "upstream-oidc-opaque-sub",
-		"iss":    "https://evil.example.com",
-		"aud":    "wrong-audience",
-		"iat":    int64(1),
-		"exp":    int64(2),
-		"email":  "alice@canonical.com",
-		"name":   "Alice Smith",
-		"tenant": "canonical",
+		"sub":       "upstream-oidc-opaque-sub",
+		"iss":       "https://evil.example.com",
+		"aud":       "wrong-audience",
+		"iat":       int64(1),
+		"exp":       int64(2),
+		"email":     "alice@canonical.com",
+		"name":      "Alice Smith",
+		"tenant_id": "canonical",
 	}
 
 	tokenStr, err := km.MintToken("alice@canonical.com", "sts-issuer", "internal-services", 3600, customClaims)
@@ -108,8 +108,8 @@ func TestKeyManager_MintToken_StandardClaimsCannotBeOverwritten(t *testing.T) {
 	if claims["email"] != "alice@canonical.com" {
 		t.Errorf("email = %v, want alice@canonical.com", claims["email"])
 	}
-	if claims["tenant"] != "canonical" {
-		t.Errorf("tenant = %v, want canonical", claims["tenant"])
+	if claims["tenant_id"] != "canonical" {
+		t.Errorf("tenant_id = %v, want canonical", claims["tenant_id"])
 	}
 	iat, ok := claims["iat"].(float64)
 	if !ok || int64(iat) <= 1000 {
