@@ -36,7 +36,7 @@ type Config struct {
 	JWTExpiry     int    `envconfig:"JWT_EXPIRY" default:"3600"`      // seconds
 	SessionExpiry int    `envconfig:"SESSION_EXPIRY" default:"86400"` // seconds (1 day)
 	// Cookie Encryption
-	CookieHashKey  string `envconfig:"COOKIE_HASH_KEY"`  // 64 bytes
+	CookieHashKey string `envconfig:"COOKIE_HASH_KEY"` // 64 bytes
 
 	// OIDC Configuration
 	OIDCProviderURL      string   `envconfig:"OIDC_PROVIDER_URL" required:"true"`
@@ -44,7 +44,9 @@ type Config struct {
 	OIDCClientSecret     string   `envconfig:"OIDC_CLIENT_SECRET" required:"true"`
 	OIDCRedirectURL      string   `envconfig:"OIDC_REDIRECT_URL" required:"true"`
 	OIDCScopes           []string `envconfig:"OIDC_SCOPES" default:"openid,profile,email,offline_access"`
-	OIDCTenantClaim      string   `envconfig:"OIDC_TENANT_CLAIM" default:"tenant"`
+	OIDCTenantClaim      string   `envconfig:"OIDC_TENANT_CLAIM" default:"tenant_id"`
+	OIDCGroupsClaim      string   `envconfig:"OIDC_GROUPS_CLAIM" default:"groups"`
+	OIDCU1SSOIDClaim     string   `envconfig:"OIDC_U1_SSO_ID_CLAIM" default:"u1_sso_id"`
 	AllowedReturnToHosts []string `envconfig:"ALLOWED_RETURN_TO_HOSTS" default:""`
 
 	// Ubuntu One OpenID Configuration

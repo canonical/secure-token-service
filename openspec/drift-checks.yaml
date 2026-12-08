@@ -44,9 +44,9 @@ checks:
         - ExchangeToken
         - "65536"
         - "@serviceaccount.local"
+        - ClientId
         - codes.InvalidArgument
         - codes.Unauthenticated
-
   support-multi-arch-rocks-and-pipelines:
     - id: makefile_three_arch_binaries
       path: Makefile
@@ -92,23 +92,69 @@ checks:
         - /auth/openid/callback
         - provider
 
+  token-format:
+    - id: proto_token_claims_schema
+      path: api/proto/v1/token.proto
+      needles:
+        - message TokenClaims
+        - string tenant_id
+        - repeated string groups
+        - string u1_sso_id
+        - string client_id
+        - string scope
+    - id: token_claims_go_helpers
+      path: api/proto/v1/token_claims.go
+      needles:
+        - ToMapClaims
+        - TokenClaimsFromMap
+    - id: grpc_uses_token_claims_schema
+      path: internal/grpc/server.go
+      needles:
+        - TokenClaimsFromMap
+        - ToMapClaims
+        - ClientId
   claims-normalization:
-    - id: oidc_tenant_claim_config
+    - id: oidc_claim_config
       path: internal/config/config.go
       needles:
         - OIDCTenantClaim
         - OIDC_TENANT_CLAIM
+        - OIDCGroupsClaim
+        - OIDC_GROUPS_CLAIM
+        - OIDCU1SSOIDClaim
+        - OIDC_U1_SSO_ID_CLAIM
     - id: oidc_email_verified_and_claims
       path: internal/http/server.go
       needles:
         - normalizeOIDCClaims
         - email_verified
+        - u1_sso_id
+        - groups
+    - id: openid_u1_sso_id_claim
+      path: internal/auth/openid/ubuntuone.go
+      needles:
+        - u1_sso_id
+        - ExtractU1SSOID
+        - session.IsValidU1SSOID
+    - id: grpc_exchange_session_token_format
+      path: internal/grpc/server.go
+      needles:
+        - ValidateIdentity
+        - tc.Sub = subject
+    - id: session_identity_validation
+      path: internal/session/store.go
+      needles:
+        - ValidateIdentity
+        - ErrInvalidSessionIdentity
+        - IsValidU1SSOID
+        - DeriveSubUUID
+        - SubjectNamespace
     - id: session_extend_unified_expiry
       path: cmd/sts/extend_sessions.go
       needles:
         - extendOneSession
+        - ValidateIdentity
         - time.Now().UTC().Add(ttl)
-
   session-whoami:
     - id: http_me_route_and_headers
       path: internal/http/server.go
@@ -118,12 +164,13 @@ checks:
         - Cache-Control
         - no-store
         - normalizeOIDCClaims
+        - u1_sso_id
     - id: openapi_me_contract
       path: docs/api/openapi.yaml
       needles:
         - /auth/me
         - MeResponse
-
+        - u1_sso_id
   session-management:
     - id: valkey_session_crud_methods
       path: internal/session/store.go

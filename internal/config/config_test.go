@@ -114,8 +114,14 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.DefaultAuthProvider != "oidc" {
 		t.Errorf("DefaultAuthProvider = %s, want oidc", cfg.DefaultAuthProvider)
 	}
-	if cfg.OIDCTenantClaim != "tenant" {
-		t.Errorf("OIDCTenantClaim = %s, want tenant", cfg.OIDCTenantClaim)
+	if cfg.OIDCTenantClaim != "tenant_id" {
+		t.Errorf("OIDCTenantClaim = %s, want tenant_id", cfg.OIDCTenantClaim)
+	}
+	if cfg.OIDCU1SSOIDClaim != "u1_sso_id" {
+		t.Errorf("OIDCU1SSOIDClaim = %s, want u1_sso_id", cfg.OIDCU1SSOIDClaim)
+	}
+	if cfg.OIDCGroupsClaim != "groups" {
+		t.Errorf("OIDCGroupsClaim = %s, want groups", cfg.OIDCGroupsClaim)
 	}
 }
 
@@ -146,6 +152,8 @@ func TestLoad_CustomValues(t *testing.T) {
 	os.Setenv("UBUNTU_ONE_REALM", "https://app.example.com")
 	os.Setenv("DEFAULT_AUTH_PROVIDER", "openid")
 	os.Setenv("OIDC_TENANT_CLAIM", "org")
+	os.Setenv("OIDC_U1_SSO_ID_CLAIM", "canonical_u1_id")
+	os.Setenv("OIDC_GROUPS_CLAIM", "roles")
 	defer func() {
 		os.Unsetenv("OIDC_PROVIDER_URL")
 		os.Unsetenv("OIDC_CLIENT_ID")
@@ -156,6 +164,8 @@ func TestLoad_CustomValues(t *testing.T) {
 		os.Unsetenv("UBUNTU_ONE_REALM")
 		os.Unsetenv("DEFAULT_AUTH_PROVIDER")
 		os.Unsetenv("OIDC_TENANT_CLAIM")
+		os.Unsetenv("OIDC_U1_SSO_ID_CLAIM")
+		os.Unsetenv("OIDC_GROUPS_CLAIM")
 		os.Unsetenv("HTTP_PORT")
 		os.Unsetenv("GRPC_PORT")
 		os.Unsetenv("JWT_ISSUER")
@@ -238,6 +248,12 @@ func TestLoad_CustomValues(t *testing.T) {
 	}
 	if cfg.OIDCTenantClaim != "org" {
 		t.Errorf("OIDCTenantClaim = %s, want org", cfg.OIDCTenantClaim)
+	}
+	if cfg.OIDCU1SSOIDClaim != "canonical_u1_id" {
+		t.Errorf("OIDCU1SSOIDClaim = %s, want canonical_u1_id", cfg.OIDCU1SSOIDClaim)
+	}
+	if cfg.OIDCGroupsClaim != "roles" {
+		t.Errorf("OIDCGroupsClaim = %s, want roles", cfg.OIDCGroupsClaim)
 	}
 }
 

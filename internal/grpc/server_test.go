@@ -51,6 +51,11 @@ func TestExchangeSession(t *testing.T) {
 		Return(&session.Session{
 			SessionID: "session-123",
 			UserID:    "user-456",
+			Provider:  "oidc",
+			Claims: map[string]interface{}{
+				"sub":   "user-456",
+				"email": "user@example.com",
+			},
 		}, nil)
 
 	keyManager.EXPECT().
@@ -116,31 +121,33 @@ func TestExchangeSession_WithOpenIDClaims(t *testing.T) {
 		Decode("session_id", "openid-cookie", gomock.Any()).
 		Return("session-openid-123", nil)
 
+	derivedSub := session.DeriveSubUUID("openid", "Xb6LTdm")
 	sessionStore.EXPECT().
 		Get(ctx, "session-openid-123").
 		Return(&session.Session{
 			SessionID: "session-openid-123",
-			UserID:    "user@example.com",
+			UserID:    derivedSub,
 			Provider:  "openid",
 			Claims: map[string]interface{}{
+				"sub":          derivedSub,
+				"claimed_id":   "https://login.ubuntu.com/+id/Xb6LTdm",
 				"nickname":     "testuser",
 				"name":         "Test User",
-				"idp_provider": "ubuntuone",
+				"idp_provider": "openid",
 				"email":        "user@example.com",
+				"u1_sso_id":    "Xb6LTdm",
 			},
 		}, nil)
 
 	expectedClaims := map[string]interface{}{
-		"email":        "user@example.com",
-		"nickname":     "testuser",
-		"name":         "Test User",
-		"idp_provider": "ubuntuone",
+		"sub":       derivedSub,
+		"email":     "user@example.com",
+		"u1_sso_id": "Xb6LTdm",
+		"name":      "Test User",
 	}
-
 	keyManager.EXPECT().
-		MintToken("user@example.com", "test-issuer", "test-audience", 3600, expectedClaims).
+		MintToken(derivedSub, "test-issuer", "test-audience", 3600, expectedClaims).
 		Return("mock-jwt-token-openid", nil)
-
 	// Execute test
 	req := &stsv1.ExchangeRequest{
 		SessionCookie: "openid-cookie",
@@ -181,29 +188,31 @@ func TestExchangeSession_WithOIDCProfileAndTenantClaims(t *testing.T) {
 		Get(ctx, "session-oidc-123").
 		Return(&session.Session{
 			SessionID: "session-oidc-123",
-			UserID:    "alice@canonical.com",
+			UserID:    "oidc-sub-1",
 			Provider:  "oidc",
 			Claims: map[string]interface{}{
 				"sub":          "oidc-sub-1",
 				"email":        "alice@canonical.com",
+				"u1_sso_id":    "Xb6LTdm",
 				"name":         "Alice Smith",
 				"given_name":   "Alice",
-				"tenant":       "canonical",
+				"family_name":  "Smith",
+				"tenant_id":    "canonical",
+				"groups":       []string{"admins", "platform"},
 				"idp_provider": "oidc",
 			},
 		}, nil)
 
 	expectedClaims := map[string]interface{}{
-		"sub":          "oidc-sub-1",
-		"email":        "alice@canonical.com",
-		"name":         "Alice Smith",
-		"given_name":   "Alice",
-		"tenant":       "canonical",
-		"idp_provider": "oidc",
+		"sub":       "oidc-sub-1",
+		"email":     "alice@canonical.com",
+		"u1_sso_id": "Xb6LTdm",
+		"name":      "Alice Smith",
+		"tenant_id": "canonical",
+		"groups":    []string{"admins", "platform"},
 	}
-
 	keyManager.EXPECT().
-		MintToken("alice@canonical.com", "test-issuer", "test-audience", 3600, expectedClaims).
+		MintToken("oidc-sub-1", "test-issuer", "test-audience", 3600, expectedClaims).
 		Return("mock-jwt-token-oidc", nil)
 
 	resp, err := server.ExchangeSession(ctx, &stsv1.ExchangeRequest{
@@ -236,26 +245,26 @@ func TestExchangeSession_OmitsEmailWhenNoEmailPresent(t *testing.T) {
 		Get(ctx, "session-unverified-123").
 		Return(&session.Session{
 			SessionID: "session-unverified-123",
-			UserID:    "unverified@upn.example.com",
+			UserID:    "oidc-sub-999",
 			Provider:  "oidc",
 			Claims: map[string]interface{}{
-				"email":        "   ",
+				"email":        "alice@canonical.com",
+				"u1_sso_id":    "   ",
 				"sub":          "oidc-sub-999",
-				"name":         "No Email User",
+				"name":         "No U1 User",
 				"idp_provider": "oidc",
 			},
 		}, nil)
 
 	expectedClaims := map[string]interface{}{
-		"sub":          "oidc-sub-999",
-		"name":         "No Email User",
-		"idp_provider": "oidc",
+		"sub":   "oidc-sub-999",
+		"email": "alice@canonical.com",
+		"name":  "No U1 User",
 	}
 
 	keyManager.EXPECT().
-		MintToken("unverified@upn.example.com", "test-issuer", "test-audience", 3600, expectedClaims).
+		MintToken("oidc-sub-999", "test-issuer", "test-audience", 3600, expectedClaims).
 		Return("mock-jwt-token-no-email", nil)
-
 	resp, err := server.ExchangeSession(ctx, &stsv1.ExchangeRequest{
 		SessionCookie: "unverified-cookie",
 	})
@@ -267,6 +276,144 @@ func TestExchangeSession_OmitsEmailWhenNoEmailPresent(t *testing.T) {
 	}
 }
 
+func TestExchangeSession_RejectsLegacyAndInconsistentSessions(t *testing.T) {
+	tests := []struct {
+		name string
+		sess *session.Session
+	}{
+		{
+			name: "legacy OpenID session without u1_sso_id",
+			sess: &session.Session{
+				SessionID: "legacy-openid",
+				UserID:    "alice@canonical.com",
+				Provider:  "openid",
+				Claims: map[string]interface{}{
+					"email":      "alice@canonical.com",
+					"claimed_id": "https://login.ubuntu.com/+id/Xb6LTdm",
+				},
+			},
+		},
+		{
+			name: "OpenID session with blank u1_sso_id",
+			sess: &session.Session{
+				SessionID: "blank-u1",
+				UserID:    "https://login.ubuntu.com/+id/Xb6LTdm",
+				Provider:  "openid",
+				Claims: map[string]interface{}{
+					"email":     "alice@canonical.com",
+					"u1_sso_id": "   ",
+				},
+			},
+		},
+		{
+			name: "legacy OIDC session with email UserID and distinct sub claim",
+			sess: &session.Session{
+				SessionID: "legacy-oidc",
+				UserID:    "alice@canonical.com",
+				Provider:  "oidc",
+				Claims: map[string]interface{}{
+					"sub":   "oidc-sub-1",
+					"email": "alice@canonical.com",
+				},
+			},
+		},
+		{
+			name: "non-OpenID session with empty UserID",
+			sess: &session.Session{
+				SessionID: "empty-uid",
+				UserID:    "   ",
+				Provider:  "oidc",
+				Claims: map[string]interface{}{
+					"email": "alice@canonical.com",
+				},
+			},
+		},
+		{
+			name: "claimless legacy OIDC session rejected",
+			sess: &session.Session{
+				SessionID: "legacy-claimless-oidc",
+				UserID:    "alice@canonical.com",
+				Provider:  "oidc",
+			},
+		},
+		{
+			name: "empty provider session rejected",
+			sess: &session.Session{
+				SessionID: "empty-provider",
+				UserID:    "user-1",
+			},
+		},
+		{
+			name: "OpenID session with full URL u1_sso_id rejected",
+			sess: &session.Session{
+				SessionID: "url-u1-openid",
+				UserID:    "https://login.ubuntu.com/+id/Xb6LTdm",
+				Provider:  "openid",
+				Claims: map[string]interface{}{
+					"email":     "alice@canonical.com",
+					"u1_sso_id": "https://login.ubuntu.com/+id/Xb6LTdm",
+				},
+			},
+		},
+		{
+			name: "OIDC session with whitespace email rejected",
+			sess: &session.Session{
+				SessionID: "blank-email-oidc",
+				UserID:    "oidc-sub-999",
+				Provider:  "oidc",
+				Claims: map[string]interface{}{
+					"sub":   "oidc-sub-999",
+					"email": "   ",
+				},
+			},
+		},
+		{
+			name: "legacy OpenID session without derived sub rejected",
+			sess: &session.Session{
+				SessionID: "subless-openid",
+				UserID:    "Xb6LTdm",
+				Provider:  "openid",
+				Claims: map[string]interface{}{
+					"email":     "alice@canonical.com",
+					"u1_sso_id": "Xb6LTdm",
+				},
+			},
+		},
+		{
+			name: "OpenID session with spoofed sub claim rejected",
+			sess: &session.Session{
+				SessionID: "spoofed-sub-openid",
+				UserID:    "spoofed-openid-sub",
+				Provider:  "openid",
+				Claims: map[string]interface{}{
+					"sub":       "spoofed-openid-sub",
+					"email":     "alice@canonical.com",
+					"u1_sso_id": "Xb6LTdm",
+				},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			cookieManager := NewMockCookieManager(ctrl)
+			sessionStore := NewMockSessionStore(ctrl)
+			keyManager := NewMockKeyManager(ctrl)
+			server := NewServer(sessionStore, keyManager, cookieManager, "test-issuer", "test-audience", 3600, nil)
+
+			cookieManager.EXPECT().Decode("session_id", "cookie-val", gomock.Any()).Return(tc.sess.SessionID, nil)
+			sessionStore.EXPECT().Get(gomock.Any(), tc.sess.SessionID).Return(tc.sess, nil)
+
+			_, err := server.ExchangeSession(context.Background(), &stsv1.ExchangeRequest{SessionCookie: "cookie-val"})
+			if status.Code(err) != codes.Unauthenticated {
+				t.Fatalf("status = %v, want Unauthenticated", status.Code(err))
+			}
+		})
+	}
+}
 
 // TestRevokeUserSessions tests the RevokeUserSessions RPC method
 func TestRevokeUserSessions(t *testing.T) {
@@ -302,6 +449,79 @@ func TestRevokeUserSessions(t *testing.T) {
 
 	if !resp.Success {
 		t.Error("Expected success to be true")
+	}
+}
+
+func TestRevokeUserSessions_OpenIDDerivedUUID(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx := context.Background()
+	cookieManager := NewMockCookieManager(ctrl)
+	sessionStore := NewMockSessionStore(ctrl)
+	keyManager := NewMockKeyManager(ctrl)
+	server := NewServer(sessionStore, keyManager, cookieManager, "test-issuer", "test-audience", 3600, nil)
+
+	derivedSub := session.DeriveSubUUID("openid", "Xb6LTdm")
+	sessionStore.EXPECT().RevokeUserSessions(ctx, derivedSub).Return(nil)
+
+	resp, err := server.RevokeUserSessions(ctx, &stsv1.RevokeUserRequest{UserId: derivedSub})
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if !resp.Success {
+		t.Error("expected success to be true")
+	}
+}
+
+func TestExchangeToken_RejectsMismatchedOrPaddedSubject(t *testing.T) {
+	tests := []struct {
+		name string
+		vt   *auth.VerifiedToken
+	}{
+		{
+			name: "mismatched sub and client_id rejected",
+			vt: &auth.VerifiedToken{
+				Subject:   "user-b",
+				ClientID:  "client-a",
+				ExpiresAt: time.Now().Add(3600 * time.Second),
+			},
+		},
+		{
+			name: "leading whitespace in client_id rejected",
+			vt: &auth.VerifiedToken{
+				Subject:   " worker",
+				ClientID:  " worker",
+				ExpiresAt: time.Now().Add(3600 * time.Second),
+			},
+		},
+		{
+			name: "trailing whitespace in client_id rejected",
+			vt: &auth.VerifiedToken{
+				Subject:   "worker ",
+				ClientID:  "worker ",
+				ExpiresAt: time.Now().Add(3600 * time.Second),
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			cookieManager := NewMockCookieManager(ctrl)
+			sessionStore := NewMockSessionStore(ctrl)
+			keyManager := NewMockKeyManager(ctrl)
+			tokenVerifier := NewMockTokenVerifier(ctrl)
+			server := NewServer(sessionStore, keyManager, cookieManager, "test-issuer", "test-audience", 1800, nil, WithTokenVerifier(tokenVerifier))
+
+			tokenVerifier.EXPECT().Verify(gomock.Any(), "upstream-tok").Return(tc.vt, nil)
+			_, err := server.ExchangeToken(context.Background(), &stsv1.ExchangeTokenRequest{Token: "upstream-tok"})
+			if status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("status = %v, want InvalidArgument", status.Code(err))
+			}
+		})
 	}
 }
 
@@ -391,6 +611,50 @@ func TestExchangeToken_Success(t *testing.T) {
 	}
 }
 
+func TestExchangeToken_NormalizesHydraSCPToScope(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	ctx := context.Background()
+	cookieManager := NewMockCookieManager(ctrl)
+	sessionStore := NewMockSessionStore(ctrl)
+	keyManager := NewMockKeyManager(ctrl)
+	tokenVerifier := NewMockTokenVerifier(ctrl)
+
+	server := NewServer(sessionStore, keyManager, cookieManager, "test-issuer", "test-audience", 1800, nil, WithTokenVerifier(tokenVerifier))
+
+	tokenVerifier.EXPECT().
+		Verify(ctx, "hydra-scp-token").
+		Return(&auth.VerifiedToken{
+			Subject:   "client-app-scp",
+			ClientID:  "client-app-scp",
+			ExpiresAt: time.Now().Add(3600 * time.Second),
+			Claims: map[string]interface{}{
+				"client_id": "client-app-scp",
+				"scp":       []interface{}{"read:users", "write:jobs"},
+			},
+		}, nil)
+
+	expectedClaims := map[string]interface{}{
+		"sub":       "client-app-scp",
+		"client_id": "client-app-scp",
+		"email":     "client-app-scp@serviceaccount.local",
+		"scope":     "read:users write:jobs",
+	}
+
+	keyManager.EXPECT().
+		MintToken("client-app-scp", "test-issuer", "test-audience", 1800, expectedClaims).
+		Return("minted-sts-jwt-scp", nil)
+
+	resp, err := server.ExchangeToken(ctx, &stsv1.ExchangeTokenRequest{Token: "hydra-scp-token"})
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if resp.AccessToken != "minted-sts-jwt-scp" {
+		t.Errorf("expected access_token 'minted-sts-jwt-scp', got %s", resp.AccessToken)
+	}
+}
+
 // TestExchangeToken_ClampingApplied tests that TTL is clamped to remaining upstream validity
 func TestExchangeToken_ClampingApplied(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -423,7 +687,10 @@ func TestExchangeToken_ClampingApplied(t *testing.T) {
 				return "", fmt.Errorf("expected clamped expiry around 500s, got %d", expiry)
 			}
 			if claims["email"] != "client-app-2@serviceaccount.local" {
-				return "", fmt.Errorf("expected synthetic email, got %v", claims["email"])
+				return "", fmt.Errorf("expected synthetic email 'client-app-2@serviceaccount.local', got %v", claims["email"])
+			}
+			if claims["client_id"] != "client-app-2" {
+				return "", fmt.Errorf("expected client_id 'client-app-2', got %v", claims["client_id"])
 			}
 			return "clamped-jwt", nil
 		})

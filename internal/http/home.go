@@ -41,6 +41,13 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Fail closed on legacy or malformed sessions so home page matches /auth/me and ExchangeSession.
+	if err := sess.ValidateIdentity(); err != nil {
+		s.logger(r.Context()).Warn("ignoring session with invalid identity contract on home page", zap.String("session_id", sessionID), zap.Error(err))
+		renderUnauthenticatedHome(w)
+		return
+	}
+
 	// Render authenticated home page with session data
 	renderAuthenticatedHome(w, sess)
 }
@@ -477,11 +484,11 @@ func renderAuthenticatedHome(w http.ResponseWriter, sess *session.Session) {
     </div>
 </body>
 </html>`,
-		sess.UserID,
-		sess.UserID,
+		html.EscapeString(sess.UserID),
+		html.EscapeString(sess.UserID),
 		html.EscapeString(provider),
 		html.EscapeString(providerDisplayName),
-		sess.SessionID,
+		html.EscapeString(sess.SessionID),
 		getStatusClass(sess.ExpiresAt),
 		getStatusText(sess.ExpiresAt),
 		sess.ExpiresAt.Format("2006-01-02 15:04:05 MST"),

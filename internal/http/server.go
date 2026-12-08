@@ -69,10 +69,24 @@ func WithSessionExpiry(expiry time.Duration) ServerOption {
 	}
 }
 
-// WithTenantClaim sets the OIDC ID token claim name mapped to the normalized "tenant" claim.
+// WithTenantClaim sets the OIDC ID token claim name mapped to the normalized "tenant_id" claim.
 func WithTenantClaim(claim string) ServerOption {
 	return func(s *Server) {
 		s.tenantClaim = strings.TrimSpace(claim)
+	}
+}
+
+// WithU1SSOIDClaim sets the OIDC ID token claim name mapped to the normalized "u1_sso_id" claim.
+func WithU1SSOIDClaim(claim string) ServerOption {
+	return func(s *Server) {
+		s.u1SSOIDClaim = strings.TrimSpace(claim)
+	}
+}
+
+// WithGroupsClaim sets the OIDC ID token claim name mapped to the normalized "groups" claim.
+func WithGroupsClaim(claim string) ServerOption {
+	return func(s *Server) {
+		s.groupsClaim = strings.TrimSpace(claim)
 	}
 }
 
@@ -85,6 +99,8 @@ type Server struct {
 	openIDProvider  OpenIDProvider
 	defaultProvider string
 	tenantClaim     string
+	groupsClaim     string
+	u1SSOIDClaim    string
 	sessionExpiry   time.Duration
 	observability   *observability.Observability
 	allowedHosts    []string
@@ -94,7 +110,9 @@ type Server struct {
 
 const (
 	defaultAuthProvider = "oidc"
-	defaultTenantClaim  = "tenant"
+	defaultTenantClaim  = "tenant_id"
+	defaultGroupsClaim  = "groups"
+	defaultU1SSOIDClaim = "u1_sso_id"
 )
 
 // sessionLifetime returns the configured session lifetime, or the default when unset.
@@ -134,6 +152,8 @@ func NewServer(store session.Store, km KeyManager, cm AuthCookieManager, provide
 		oidcProvider:    provider,
 		defaultProvider: defaultAuthProvider,
 		tenantClaim:     defaultTenantClaim,
+		groupsClaim:     defaultGroupsClaim,
+		u1SSOIDClaim:    defaultU1SSOIDClaim,
 		observability:   obs,
 		csrfProtection:  csrf,
 	}
@@ -499,7 +519,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 
 	normalizedClaims, userID := s.normalizeOIDCClaims(r.Context(), rawClaims)
 	if userID == "" {
-		s.logger(r.Context()).Warn("rejecting OIDC callback without verified email UserID")
+		s.logger(r.Context()).Warn("rejecting OIDC callback missing required sub or verified email")
 		http.Error(w, "Failed to extract user ID from ID Token", http.StatusInternalServerError)
 		return
 	}
@@ -617,16 +637,21 @@ func (s *Server) handleOpenIDCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. Extract user ID
-	userID, err := claims.UserID()
-	if err != nil || userID == "" {
+	// 3. Extract short u1_sso_id and derive deterministic UUIDv5 sub
+	u1SSOID, err := claims.UserID()
+	if err != nil || u1SSOID == "" {
 		s.logger(r.Context()).Error("failed to extract user ID from OpenID claims", zap.Error(err))
 		http.Error(w, "Failed to extract user ID from claims", http.StatusBadRequest)
 		return
 	}
 
+	derivedSub := session.DeriveSubUUID("openid", u1SSOID)
+	normalizedClaims := claims.NormalizedClaims()
+	normalizedClaims["sub"] = derivedSub
+
 	s.logger(r.Context()).Info("OpenID authenticated user",
-		zap.String("user_id", userID),
+		zap.String("user_id", derivedSub),
+		zap.String("u1_sso_id", u1SSOID),
 		zap.String("email", claims.Email),
 		zap.String("claimed_id", claims.ClaimedID))
 
@@ -637,9 +662,9 @@ func (s *Server) handleOpenIDCallback(w http.ResponseWriter, r *http.Request) {
 
 	sess := &session.Session{
 		SessionID: sessionID,
-		UserID:    userID,
+		UserID:    derivedSub,
 		Provider:  "openid",
-		Claims:    claims.NormalizedClaims(),
+		Claims:    normalizedClaims,
 		CreatedAt: now,
 		ExpiresAt: expiresAt,
 	}
@@ -765,7 +790,10 @@ func (s *Server) resolveCallerSession(r *http.Request) (string, *session.Session
 		s.logger(r.Context()).Error("failed to get caller session", zap.Error(err))
 		return "", nil, http.StatusServiceUnavailable, "session store unavailable"
 	}
-	if sess == nil {
+	if err := sess.ValidateIdentity(); err != nil {
+		s.logger(r.Context()).Warn("rejecting session with invalid identity contract",
+			zap.String("session_id", sessionID),
+			zap.Error(err))
 		return "", nil, http.StatusUnauthorized, "unauthorized"
 	}
 
@@ -912,10 +940,11 @@ type meResponse struct {
 }
 
 type meUser struct {
-	ID     string `json:"id"`
-	Email  string `json:"email,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Tenant string `json:"tenant,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Email    string `json:"email,omitempty"`
+	Name     string `json:"name,omitempty"`
+	TenantID string `json:"tenant_id,omitempty"`
+	U1SSOID  string `json:"u1_sso_id,omitempty"`
 }
 
 func (s *Server) effectiveTenantClaim() string {
@@ -923,6 +952,20 @@ func (s *Server) effectiveTenantClaim() string {
 		return s.tenantClaim
 	}
 	return defaultTenantClaim
+}
+
+func (s *Server) effectiveGroupsClaim() string {
+	if s.groupsClaim != "" {
+		return s.groupsClaim
+	}
+	return defaultGroupsClaim
+}
+
+func (s *Server) effectiveU1SSOIDClaim() string {
+	if s.u1SSOIDClaim != "" {
+		return s.u1SSOIDClaim
+	}
+	return defaultU1SSOIDClaim
 }
 
 func stringClaim(raw map[string]interface{}, key string) string {
@@ -941,14 +984,12 @@ func (s *Server) normalizeOIDCClaims(ctx context.Context, raw map[string]interfa
 
 	sub := stringClaim(raw, "sub")
 	email := stringClaim(raw, "email")
-	// Verify email_verified before promoting email to UserID or normalized claims.
+	// Verify email_verified before promoting email to normalized claims or
+	// allowing session creation.
 	//
-	// Why: Session.UserID is the authorization key for `user_sessions:<UserID>` in
-	// GET/DELETE /auth/sessions and the primary `sub` in ExchangeSession JWTs.
-	// Trusting an unverified OIDC email claim (`email_verified: false`) would allow
-	// account/session squatting: an attacker with an unverified email matching a
-	// victim's address could list or revoke the victim's sessions and mint internal
-	// JWTs with the victim's identity.
+	// Why: downstream services and authorization alias rules rely on the minted
+	// `email` claim being verified. Trusting an unverified OIDC email claim
+	// (`email_verified: false`) would allow account/alias spoofing.
 	//
 	// Policy:
 	// - When `email_verified` is present, accept boolean `true` or case-insensitive
@@ -977,9 +1018,6 @@ func (s *Server) normalizeOIDCClaims(ctx context.Context, raw map[string]interfa
 	if name == "" && (givenName != "" || familyName != "") {
 		name = strings.TrimSpace(givenName + " " + familyName)
 	}
-	preferredUsername := stringClaim(raw, "preferred_username")
-	nickname := stringClaim(raw, "nickname")
-
 	if sub != "" {
 		claims["sub"] = sub
 	}
@@ -989,32 +1027,71 @@ func (s *Server) normalizeOIDCClaims(ctx context.Context, raw map[string]interfa
 	if name != "" {
 		claims["name"] = name
 	}
-	if givenName != "" {
-		claims["given_name"] = givenName
-	}
-	if preferredUsername != "" {
-		claims["preferred_username"] = preferredUsername
-	}
-	if nickname != "" {
-		claims["nickname"] = nickname
-	}
 
 	tenantKey := s.effectiveTenantClaim()
 	if rawVal, exists := raw[tenantKey]; exists {
 		if tenantStr, ok := rawVal.(string); ok {
 			if trimmed := strings.TrimSpace(tenantStr); trimmed != "" {
-				claims["tenant"] = trimmed
+				claims["tenant_id"] = trimmed
 			}
 		} else if rawVal != nil {
 			s.logger(ctx).Debug("ignoring non-string OIDC tenant claim", zap.String("claim", tenantKey))
 		}
 	}
 
-	claims["idp_provider"] = "oidc"
+	groupsKey := s.effectiveGroupsClaim()
+	if rawVal, exists := raw[groupsKey]; exists {
+		switch vals := rawVal.(type) {
+		case []string:
+			groups := make([]string, 0, len(vals))
+			for _, g := range vals {
+				if trimmed := strings.TrimSpace(g); trimmed != "" {
+					groups = append(groups, trimmed)
+				}
+			}
+			if len(groups) > 0 {
+				claims["groups"] = groups
+			}
+		case []interface{}:
+			groups := make([]string, 0, len(vals))
+			for _, item := range vals {
+				if g, ok := item.(string); ok {
+					if trimmed := strings.TrimSpace(g); trimmed != "" {
+						groups = append(groups, trimmed)
+					}
+				}
+			}
+			if len(groups) > 0 {
+				claims["groups"] = groups
+			}
+		default:
+			if rawVal != nil {
+				s.logger(ctx).Debug("ignoring non-list OIDC groups claim", zap.String("claim", groupsKey))
+			}
+		}
+	}
 
-	// Resolve OIDC UserID strictly from verified email with no runtime fallback
-	// to `sub`, `nickname`, or `preferred_username`.
-	return claims, email
+	u1Key := s.effectiveU1SSOIDClaim()
+	if rawVal, exists := raw[u1Key]; exists {
+		if u1Str, ok := rawVal.(string); ok {
+			if trimmed := strings.TrimSpace(u1Str); trimmed != "" {
+				if session.IsValidU1SSOID(trimmed) {
+					claims["u1_sso_id"] = trimmed
+				} else {
+					s.logger(ctx).Warn("ignoring invalid OIDC u1_sso_id claim", zap.String("claim", u1Key))
+				}
+			}
+		} else if rawVal != nil {
+			s.logger(ctx).Debug("ignoring non-string OIDC u1_sso_id claim", zap.String("claim", u1Key))
+		}
+	}
+
+	// Resolve OIDC UserID strictly from `sub` while still requiring a verified
+	// `email`, failing closed with no fallback when either is absent.
+	if sub == "" || email == "" {
+		return claims, ""
+	}
+	return claims, sub
 }
 
 func writeMeJSON(w http.ResponseWriter, statusCode int, payload interface{}) {
@@ -1039,7 +1116,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user := &meUser{
-		ID: sess.UserID,
+		ID: strings.TrimSpace(sess.UserID),
 	}
 	if email := stringClaim(sess.Claims, "email"); email != "" {
 		user.Email = email
@@ -1047,10 +1124,12 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if name := stringClaim(sess.Claims, "name"); name != "" {
 		user.Name = name
 	}
-	if tenant := stringClaim(sess.Claims, "tenant"); tenant != "" {
-		user.Tenant = tenant
+	if tenantID := stringClaim(sess.Claims, "tenant_id"); tenantID != "" {
+		user.TenantID = tenantID
 	}
-
+	if u1SSOID := stringClaim(sess.Claims, "u1_sso_id"); u1SSOID != "" {
+		user.U1SSOID = u1SSOID
+	}
 	writeMeJSON(w, http.StatusOK, meResponse{
 		Authenticated: true,
 		User:          user,

@@ -203,22 +203,24 @@ func TestVerifyCallback_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UserID() failed: %v", err)
 	}
-	if userID != "alice@canonical.com" {
-		t.Errorf("resolved UserID: got %q, want alice@canonical.com", userID)
+	if userID != "user123" {
+		t.Errorf("resolved UserID: got %q, want user123", userID)
 	}
 
 	norm := claims.NormalizedClaims()
 	if norm["email"] != "alice@canonical.com" {
 		t.Errorf("norm[email]: got %v, want alice@canonical.com", norm["email"])
 	}
-	if norm["nickname"] != "alice" {
-		t.Errorf("norm[nickname]: got %v, want alice", norm["nickname"])
+	if norm["u1_sso_id"] != "user123" {
+		t.Errorf("norm[u1_sso_id]: got %v, want user123", norm["u1_sso_id"])
+	}
+	for _, omitted := range []string{"claimed_id", "nickname", "preferred_username", "given_name", "family_name", "idp_provider", "sub"} {
+		if _, exists := norm[omitted]; exists {
+			t.Errorf("norm[%s]: expected claim to be omitted, got %v", omitted, norm[omitted])
+		}
 	}
 	if norm["name"] != "Alice Smith" {
 		t.Errorf("norm[name]: got %v, want Alice Smith", norm["name"])
-	}
-	if norm["idp_provider"] != "openid" {
-		t.Errorf("norm[idp_provider]: got %v, want openid", norm["idp_provider"])
 	}
 }
 
@@ -314,19 +316,21 @@ func TestVerifyCallback_SREGResponse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UserID() failed: %v", err)
 	}
-	if userID != "canonical-user@canonical.com" {
-		t.Errorf("UserID: got %q, want canonical-user@canonical.com", userID)
+	if userID != "Xb6LTdm" {
+		t.Errorf("UserID: got %q, want Xb6LTdm", userID)
 	}
 
 	norm := claims.NormalizedClaims()
 	if norm["email"] != "canonical-user@canonical.com" {
 		t.Errorf("norm[email]: got %v, want canonical-user@canonical.com", norm["email"])
 	}
-	if norm["claimed_id"] != "https://sso.iam.test.canonical.com/+id/Xb6LTdm" {
-		t.Errorf("norm[claimed_id]: got %v, want https://sso.iam.test.canonical.com/+id/Xb6LTdm", norm["claimed_id"])
+	if norm["u1_sso_id"] != "Xb6LTdm" {
+		t.Errorf("norm[u1_sso_id]: got %v, want Xb6LTdm", norm["u1_sso_id"])
 	}
-	if norm["idp_provider"] != "openid" {
-		t.Errorf("norm[idp_provider]: got %v, want openid", norm["idp_provider"])
+	for _, omitted := range []string{"claimed_id", "nickname", "preferred_username", "idp_provider", "sub"} {
+		if _, exists := norm[omitted]; exists {
+			t.Errorf("norm[%s]: expected claim to be omitted, got %v", omitted, norm[omitted])
+		}
 	}
 }
 
@@ -699,13 +703,13 @@ func TestClaims_UserID(t *testing.T) {
 		wantErr    bool
 	}{
 		{
-			name: "email returned when all claims present",
+			name: "short u1_sso_id returned when claimed_id and email are present",
 			claims: openid.Claims{
 				Email:     "user@canonical.com",
 				Nickname:  "user_nick",
 				ClaimedID: "https://login.ubuntu.com/+id/user123",
 			},
-			wantUserID: "user@canonical.com",
+			wantUserID: "user123",
 			wantErr:    false,
 		},
 		{
@@ -728,13 +732,84 @@ func TestClaims_UserID(t *testing.T) {
 			wantErr:    true,
 		},
 		{
+			name: "error when claimed_id absent despite email and nickname",
+			claims: openid.Claims{
+				Email:    "user@canonical.com",
+				Nickname: "user_nick",
+			},
+			wantUserID: "",
+			wantErr:    true,
+		},
+		{
+			name: "error when claimed_id is whitespace only",
+			claims: openid.Claims{
+				Email:     "user@canonical.com",
+				ClaimedID: "   \t\n ",
+			},
+			wantUserID: "",
+			wantErr:    true,
+		},
+		{
+			name: "error when claimed_id is identifier_select sentinel",
+			claims: openid.Claims{
+				Email:     "user@canonical.com",
+				ClaimedID: openid.OpenIDIdentifierSelect,
+			},
+			wantUserID: "",
+			wantErr:    true,
+		},
+		{
+			name: "error when claimed_id uses http instead of https",
+			claims: openid.Claims{
+				Email:     "user@canonical.com",
+				ClaimedID: "http://login.ubuntu.com/+id/user123",
+			},
+			wantUserID: "",
+			wantErr:    true,
+		},
+		{
+			name: "error when claimed_id misses /+id/ prefix",
+			claims: openid.Claims{
+				Email:     "user@canonical.com",
+				ClaimedID: "https://login.ubuntu.com/users/user123",
+			},
+			wantUserID: "",
+			wantErr:    true,
+		},
+		{
+			name: "error when claimed_id short id has extra path segment or colon",
+			claims: openid.Claims{
+				Email:     "user@canonical.com",
+				ClaimedID: "https://login.ubuntu.com/+id/bad:id",
+			},
+			wantUserID: "",
+			wantErr:    true,
+		},
+		{
+			name: "error when claimed_id has userinfo",
+			claims: openid.Claims{
+				Email:     "user@canonical.com",
+				ClaimedID: "https://evil@login.ubuntu.com/+id/user123",
+			},
+			wantUserID: "",
+			wantErr:    true,
+		},
+		{
+			name: "error when claimed_id has empty short id",
+			claims: openid.Claims{
+				Email:     "user@canonical.com",
+				ClaimedID: "https://login.ubuntu.com/+id/",
+			},
+			wantUserID: "",
+			wantErr:    true,
+		},
+		{
 			name:       "error when all absent",
 			claims:     openid.Claims{},
 			wantUserID: "",
 			wantErr:    true,
 		},
 	}
-
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			userID, err := tc.claims.UserID()
@@ -754,6 +829,74 @@ func TestClaims_UserID(t *testing.T) {
 	}
 }
 
+type staticHTTPClient struct {
+	body string
+}
+
+func (s staticHTTPClient) Do(req *http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(s.body)),
+		Header:     make(http.Header),
+	}, nil
+}
+
+func TestVerifyCallback_RejectsMismatchedClaimedIDHost(t *testing.T) {
+	client := openid.NewClient("https://login.ubuntu.com/+openid", "", staticHTTPClient{body: "is_valid:true\n"})
+	returnTo := "https://example.com/auth/openid/callback"
+
+	q := url.Values{}
+	q.Set("openid.mode", "id_res")
+	q.Set("openid.return_to", returnTo)
+	q.Set("openid.response_nonce", time.Now().UTC().Format(time.RFC3339)+"hostchk")
+	q.Set("openid.claimed_id", "https://attacker.example/+id/victim")
+	q.Set("openid.ns.sreg", openid.SREGNS)
+	q.Set("openid.sreg.email", "victim@canonical.com")
+	q.Set("openid.signed", "mode,return_to,response_nonce,claimed_id,ns.sreg,sreg.email")
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/openid/callback?"+q.Encode(), nil)
+	if _, err := client.VerifyCallback(context.Background(), req, returnTo); err == nil {
+		t.Fatal("expected VerifyCallback to reject claimed_id from a different host than providerURL")
+	}
+}
+
+func TestExtractClaims_NoIdentityFallbackAndRejectsIdentifierSelect(t *testing.T) {
+	t.Run("signed identity without claimed_id does not populate ClaimedID", func(t *testing.T) {
+		q := url.Values{
+			"openid.identity":   {"https://login.ubuntu.com/+id/local-id"},
+			"openid.ns.sreg":    {openid.SREGNS},
+			"openid.sreg.email": {"alice@canonical.com"},
+			"openid.signed":     {"identity,ns.sreg,sreg.email"},
+		}
+		claims := openid.ExtractClaims(q)
+		if claims.ClaimedID != "" {
+			t.Errorf("ClaimedID = %q, want empty (no openid.identity fallback)", claims.ClaimedID)
+		}
+		if _, err := claims.UserID(); err == nil {
+			t.Error("expected UserID() to fail when claimed_id is absent")
+		}
+		if _, exists := claims.NormalizedClaims()["u1_sso_id"]; exists {
+			t.Error("expected u1_sso_id to be omitted when claimed_id is absent")
+		}
+	})
+
+	t.Run("identifier_select sentinel is ignored", func(t *testing.T) {
+		q := url.Values{
+			"openid.claimed_id": {openid.OpenIDIdentifierSelect},
+			"openid.ns.sreg":    {openid.SREGNS},
+			"openid.sreg.email": {"alice@canonical.com"},
+			"openid.signed":     {"claimed_id,ns.sreg,sreg.email"},
+		}
+		claims := openid.ExtractClaims(q)
+		if claims.ClaimedID != "" {
+			t.Errorf("ClaimedID = %q, want empty for identifier_select", claims.ClaimedID)
+		}
+		if _, err := claims.UserID(); err == nil {
+			t.Error("expected UserID() to fail for identifier_select")
+		}
+	})
+}
+
 func TestExtractClaims_SignedOnlyAndNoUnsignedFallback(t *testing.T) {
 	q := url.Values{
 		"openid.claimed_id":     {"https://login.ubuntu.com/+id/alice"},
@@ -765,11 +908,11 @@ func TestExtractClaims_SignedOnlyAndNoUnsignedFallback(t *testing.T) {
 		"openid.ax.value.first": {"Alice"},
 		"openid.signed":         {"claimed_id,ns.ax,ax.type.email,ax.value.email,ax.type.first,ax.value.first"},
 		// Unsigned injected parameters must be ignored.
-		"openid.sreg.nickname": {"spoofed-nick"},
-		"openid.sreg.tenant":   {"target-org"},
-		"tenant":               {"target-org"},
-		"email":                {"spoofed@evil.com"},
-		"openid.fullname":      {"Spoofed Name"},
+		"openid.sreg.nickname":  {"spoofed-nick"},
+		"openid.sreg.tenant_id": {"target-org"},
+		"tenant_id":             {"target-org"},
+		"email":                 {"spoofed@evil.com"},
+		"openid.fullname":       {"Spoofed Name"},
 	}
 
 	claims := openid.ExtractClaims(q)
@@ -787,11 +930,14 @@ func TestExtractClaims_SignedOnlyAndNoUnsignedFallback(t *testing.T) {
 	}
 
 	norm := claims.NormalizedClaims()
-	if norm["given_name"] != "Alice" {
-		t.Errorf("NormalizedClaims[given_name] = %v, want Alice", norm["given_name"])
+	if norm["name"] != "Alice" {
+		t.Errorf("NormalizedClaims[name] = %v, want Alice", norm["name"])
 	}
-	if _, hasTenant := norm["tenant"]; hasTenant {
-		t.Errorf("unexpected tenant in OpenID NormalizedClaims: %v", norm["tenant"])
+	if _, hasGiven := norm["given_name"]; hasGiven {
+		t.Errorf("expected given_name to be omitted from NormalizedClaims, got %v", norm["given_name"])
+	}
+	if _, hasTenant := norm["tenant_id"]; hasTenant {
+		t.Errorf("unexpected tenant_id in OpenID NormalizedClaims: %v", norm["tenant_id"])
 	}
 }
 

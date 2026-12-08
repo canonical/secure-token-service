@@ -107,24 +107,21 @@ func (s *Server) ExchangeSession(ctx context.Context, req *stsv1.ExchangeRequest
 		return nil, status.Error(codes.NotFound, "session not found")
 	}
 
-	// Copy session claims, normalizing email: trimmed when a non-empty string,
-	// otherwise dropped so an unverified or malformed email is never re-exposed.
-	claims := make(map[string]interface{})
-	for k, v := range sess.Claims {
-		if k == "email" {
-			if emailVal, ok := v.(string); ok {
-				if trimmed := strings.TrimSpace(emailVal); trimmed != "" {
-					claims[k] = trimmed
-				}
-			}
-			continue
-		}
-		claims[k] = v
+	// Fail closed on malformed, legacy, or inconsistent session records.
+	if err := sess.ValidateIdentity(); err != nil {
+		s.logger(ctx).Warn("rejecting session with invalid identity contract", zap.Error(err))
+		return nil, status.Error(codes.Unauthenticated, "session requires re-authentication")
 	}
 
-	// Mint internal JWT
+	// Build canonical stsv1.TokenClaims from the validated session claims,
+	// emitting sub = Session.UserID (upstream OIDC sub, or derived UUIDv5 for OpenID 2.0)
+	// and omitting unset optional fields and legacy claimed_id.
+	tc := stsv1.TokenClaimsFromMap(sess.Claims)
+	subject := strings.TrimSpace(sess.UserID)
+	tc.Sub = subject
+	claims := tc.ToMapClaims()
 	token, err := s.keyManager.MintToken(
-		sess.UserID,
+		subject,
 		s.jwtIssuer,
 		s.jwtAudience,
 		s.jwtExpiry,
@@ -202,18 +199,25 @@ func (s *Server) ExchangeToken(ctx context.Context, req *stsv1.ExchangeTokenRequ
 		clampedExpiry = remainingSeconds
 	}
 
-	// Map machine claims: preserve claims, set sub: client_id, and synthetic email: client_id@serviceaccount.local
-	claims := make(map[string]interface{})
-	for k, v := range vt.Claims {
-		claims[k] = v
+	if vt.ClientID != "" && vt.Subject != "" && vt.ClientID != vt.Subject {
+		s.auditLogExchange(ctx, vt.ClientID, "rejected", "mismatched client_id and sub claims", codes.InvalidArgument, 0)
+		return nil, status.Error(codes.InvalidArgument, "token client_id and sub must match")
 	}
-
 	clientID := vt.ClientID
 	if clientID == "" {
 		clientID = vt.Subject
 	}
-	claims["sub"] = clientID
-	claims["email"] = fmt.Sprintf("%s@serviceaccount.local", clientID)
+	if clientID == "" || strings.TrimSpace(clientID) != clientID {
+		s.auditLogExchange(ctx, clientID, "rejected", "invalid machine client identifier", codes.InvalidArgument, 0)
+		return nil, status.Error(codes.InvalidArgument, "invalid machine client identifier")
+	}
+	tc := &stsv1.TokenClaims{
+		Sub:      clientID,
+		ClientId: clientID,
+		Email:    fmt.Sprintf("%s@serviceaccount.local", clientID),
+		Scope:    stsv1.ExtractScope(vt.Claims),
+	}
+	claims := tc.ToMapClaims()
 
 	// Mint internal JWT
 	token, err := s.keyManager.MintToken(

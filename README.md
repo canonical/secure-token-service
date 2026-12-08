@@ -241,7 +241,7 @@ sequenceDiagram
 2. Client or API Gateway sends raw access token to `ExchangeToken` RPC
 3. STS validates token against preemptively cached upstream JWKS (RS256)
 4. STS validates expiration (rejects if remaining lifetime < 60s) and clamps internal TTL to upstream validity
-5. STS mints internal ES256 JWT with `sub: <client_id>` and synthetic `email: <client_id>@serviceaccount.local`
+5. STS mints internal ES256 JWT (`sts.v1.TokenClaims`) with `sub: <client_id>`, `client_id: <client_id>`, synthetic `email: <client_id>@serviceaccount.local`, and optional `scope`
 6. Downstream microservices verify STS JWT using STS JWKS (`/.well-known/jwks.json`)
 
 **Usage with grpcurl**:
@@ -378,7 +378,9 @@ CREATE INDEX hydra_jwk_kid_idx ON hydra_jwk USING GIN (keydata);
 | `OIDC_CLIENT_ID` | - | OAuth2 client ID |
 | `OIDC_CLIENT_SECRET` | - | OAuth2 client secret |
 | `OIDC_REDIRECT_URL` | `http://localhost:8080/auth/callback` | OAuth2 redirect URI |
-| `OIDC_TENANT_CLAIM` | `tenant` | OIDC ID token claim name mapped to normalized `tenant` claim |
+| `OIDC_TENANT_CLAIM` | `tenant_id` | OIDC ID token claim name mapped to normalized single `tenant_id` claim |
+| `OIDC_GROUPS_CLAIM` | `groups` | OIDC ID token claim name mapped to normalized `groups` string array claim |
+| `OIDC_U1_SSO_ID_CLAIM` | `u1_sso_id` | OIDC ID token claim name mapped to normalized short `u1_sso_id` claim |
 | `UBUNTU_ONE_OPENID_URL` | `https://login.ubuntu.com/+openid` | Ubuntu One OpenID 2.0 endpoint |
 | `UBUNTU_ONE_REALM` | `http://localhost:8080` | OpenID trust realm matching service URL |
 | `ALLOWED_RETURN_TO_HOSTS` | - | Comma-separated list of additional trusted hosts allowed for `return_to` redirection |
@@ -1119,19 +1121,24 @@ message ExchangeResponse {
   int64 expires_in = 2;     // Seconds until expiration
 }
 ```
-
-**JWT Claims**:
+**JWT Claims (defined in `api/proto/v1/token.proto` — `sts.v1.TokenClaims`)**:
 ```json
 {
   "iss": "session-service",
-  "sub": "user-uuid",
+  "sub": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "aud": "internal-services",
   "iat": 1612137600,
   "exp": 1612141200,
   "email": "user@example.com",
-  "upstream_token": "..."
+  "name": "Alice Smith",
+  "tenant_id": "canonical",
+  "groups": ["admins"],
+  "u1_sso_id": "Xb6LTdm"
 }
 ```
+
+*(Unset fields are omitted. Ubuntu One OpenID 2.0 sessions derive deterministic RFC 4122 UUIDv5 `sub` via `uuid5(uuid5(DNS, "sts.canonical.com"), "openid:" + u1_sso_id)` alongside `email` and short `u1_sso_id` extracted from signed `openid.claimed_id`.)*
+
 
 #### ExchangeToken
 
@@ -1157,16 +1164,18 @@ message ExchangeResponse {
 {
   "iss": "session-service",
   "sub": "client-id",
+  "client_id": "client-id",
   "aud": "internal-services",
   "iat": 1728409400,
   "exp": 1728410000,
-  "email": "client-id@serviceaccount.local"
+  "email": "client-id@serviceaccount.local",
+  "scope": "read write"
 }
 ```
 
 **Security & Validation Rules**:
 - **Max Token Size**: Rejects tokens exceeding 64 KB (`INVALID_ARGUMENT`).
-- **Claim Validation**: Upstream `sub`/`client_id` must be non-empty strings, `<= 256` chars, without control characters or newlines (`INVALID_ARGUMENT`).
+- **Claim Validation**: At least one of upstream `sub`/`client_id` must be present (if both are present they must match), `<= 256` printable non-control chars without leading/trailing whitespace (`INVALID_ARGUMENT`).
 - **Expiration Policy**: Tokens with remaining validity under 60 seconds are rejected (`UNAUTHENTICATED`).
 - **Clamping**: Internal token lifetime is clamped to `min(configured_expiry, remaining_upstream_ttl)`.
 - **Clock Skew**: Tolerates up to 5 seconds of clock skew leeway.
