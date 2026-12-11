@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.2.0](https://github.com/canonical/secure-token-service/compare/v1.1.0...v1.2.0) (2026-12-11)
+
+
+### Features
+
+* **auth:** derive UUIDv5 sub for Ubuntu One OpenID 2.0 and add scope to TokenClaims ([9d685db](https://github.com/canonical/secure-token-service/commit/9d685db476ef98e03562a9771e1ef3a1b74fba08))
+* **auth:** guard deterministic UUIDv5 sub coercion behind COERCE_NON_UUID_SUB ([94dd539](https://github.com/canonical/secure-token-service/commit/94dd53934a4091115d27d4e8b012d59c556d4d20))
+* **auth:** standardize JWT claims with sub, email, and short u1_sso_id ([8ec08ab](https://github.com/canonical/secure-token-service/commit/8ec08abf4eca32bf400c1572679f887d523b6766))
+* **auth:** standardize Protobuf-backed TokenClaims JWT format (sub, email, u1_sso_id) ([#113](https://github.com/canonical/secure-token-service/issues/113)) ([f19fb08](https://github.com/canonical/secure-token-service/commit/f19fb0806d72d3230acf79cfac62660053855b6d))
+* **token:** define minimal Protobuf TokenClaims schema and drop UUID coercion ([fb71f9f](https://github.com/canonical/secure-token-service/commit/fb71f9ff2c6efabf486968cd9f95b43c2e966989))
+* **token:** rename tenant claim to tenant_id and align OpenSpec docs ([16ecb71](https://github.com/canonical/secure-token-service/commit/16ecb7179413676b319989446478b1b0213b9367))
+
+
+### Bug Fixes
+
+* **auth:** address PR [#113](https://github.com/canonical/secure-token-service/issues/113) security and spec review findings ([1718806](https://github.com/canonical/secure-token-service/commit/171880662db7ea4b5d45f40f82645b447ce803cd))
+* **deps:** bump golang.org/x/net to v0.64.0 for GO-2026-7051 ([e1bef95](https://github.com/canonical/secure-token-service/commit/e1bef95bb3a78cd4783027a447f9edf68f40c4a6))
+* **grpc:** restore synthetic [@serviceaccount](https://github.com/serviceaccount).local email in ExchangeToken ([04c5a05](https://github.com/canonical/secure-token-service/commit/04c5a055223c70fb0fa50cfae25302b94b300704))
+
 ## [1.1.0](https://github.com/canonical/secure-token-service/compare/v1.0.1...v1.1.0) (2026-11-25)
 
 
