@@ -5,7 +5,7 @@ Review every transcript delta strictly against concrete evidence in the reposito
 
 ## Severity Bar
 - `blocker`: Cryptographic or auth bypass, unverified-email identity fallback, cross-user session IDOR, cookie/AEAD downgrade, secret/opaque-session leak, direct commit/push to `main`/`master`, or broken OpenSpec schema that will fail CI.
-- `concern`: Subtle TTL clamping drift, missing CSRF/security headers, unbounded request contexts (`context.Background()` in a request path instead of `WithTimeout`), new code paths without traces/logs/metrics, missing test coverage on changed auth/session error paths, OpenSpec `< 80%` ASD-STE100 (`AST-100`) compliance, unverified `openspec/` edits, or non-Conventional Commit message.
+- `concern`: Subtle TTL clamping drift, missing CSRF/security headers, unindexed hot-path SQL queries, N+1 query loops, table-rewriting/locking DDL migrations, unbounded request contexts (`context.Background()` in a request path instead of `WithTimeout`), new code paths without traces/logs/metrics, missing test coverage on changed auth/session error paths, OpenSpec `< 80%` ASD-STE100 (`AST-100`) compliance, unverified `openspec/` edits, or non-Conventional Commit message.
 - `nit`: Minor clarity or idiomatic Go 1.27 cleanup when already touching the surrounding function.
 
 ## Cross-Cutting STS Traps
