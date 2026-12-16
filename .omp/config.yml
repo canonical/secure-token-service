@@ -1,9 +1,8 @@
 # .omp/config.yml
 # Shared project configuration for Secure Token Service (safe to commit to Git; no secrets)
 
-# 1. Providers: OpenRouter (primary) plus Google Vertex direct (Gemini direct API and other ambient providers excluded)
+# 1. Providers: OpenRouter (primary), Google Vertex direct, and Reflection AI (Gemini direct API and other ambient providers excluded)
 disabledProviders:
-  - reflection
   - google
   - ollama
   - llama.cpp
@@ -29,10 +28,12 @@ disabledProviders:
 enabledModels:
   - "openrouter/*"
   - "google-vertex/*"
+  - "reflection/*"
 
 modelProviderOrder:
   - openrouter
   - google-vertex
+  - reflection
 
 # 2. Standardize model routing across tasks (ci preset is the repo default; judge kept for ttsr, omitted roles fall back to global ~/.omp/agent/config.yml)
 modelRoles:
@@ -51,7 +52,6 @@ modelRoles:
   openweight: openrouter/moonshotai/kimi-k3:high
   openweight-max: openrouter/z-ai/glm-5.3:high
   cheap: openrouter/upstage/solar-pro4:low
-  beam: openrouter/reflection/beam-1.0-501b-a23b:high
   judge: openrouter/typesafe/jev-1.14
 
 # 2a. ci preset copied from ~/.omp/agent/config.yml so CI runners and contributors can select it with --preset ci
@@ -73,7 +73,7 @@ modelPresets:
       openweight: openrouter/moonshotai/kimi-k3:high
       openweight-max: openrouter/z-ai/glm-5.3:high
       cheap: openrouter/upstage/solar-pro4:low
-      beam: openrouter/reflection/beam-1.0-501b-a23b:high
+      judge: openrouter/typesafe/jev-1.14
     defaultThinkingLevel: high
 
 cycleOrder:
@@ -82,8 +82,19 @@ cycleOrder:
   - slow
   - expensive
   - openweight
+  - openweight-max
+  - fast
+  - cheap
+  - plan
+  - task
+  - advisor
+  - vision
+  - commit
+  - memory
+  - widget
+  - judge
 
-# 3. Retry & fallback behavior across OpenRouter fallback chains (proprietary entries in smol/judge chains are deliberate last-resort fallbacks)
+# 3. Retry & fallback behavior across OpenRouter, Google Vertex, and Reflection AI fallback chains
 retry:
   enabled: true
   modelFallback: true
@@ -91,21 +102,62 @@ retry:
   fallbackRevertPolicy: cooldown-expiry
   fallbackChains:
     default:
+      - google-vertex/gemini-4-neon:high
       - openrouter/z-ai/glm-5.4:high
       - openrouter/deepseek/deepseek-v4-pro-0813:high
       - openrouter/moonshotai/kimi-k3.1-pro:high
     smol:
+      - google-vertex/gemini-4-hydrogen
       - openrouter/mistralai/mistral-nemo
       - openrouter/~z-ai/glm-flash-latest:low
       - openrouter/anthropic/claude-haiku-5.5
     slow:
+      - google-vertex/gemini-4-carbon:high
       - openrouter/z-ai/glm-5.4:high
       - openrouter/moonshotai/kimi-k3.1-pro:high
       - openrouter/z-ai/glm-5.3:high
+    plan:
+      - openrouter/z-ai/glm-5.3:high
+      - openrouter/deepseek/deepseek-v4-pro-0813:high
+      - google-vertex/gemini-4-carbon:high
+    task:
+      - google-vertex/gemini-4-neon:high
+      - openrouter/z-ai/glm-5.3:high
     advisor:
+      - reflection/beam-1.0-501b-a23b:medium
+      - google-vertex/gemini-4-neon:medium
       - openrouter/moonshotai/kimi-k2.7-code:medium
       - openrouter/z-ai/glm-5.3:high
+    commit:
+      - google-vertex/gemini-4-hydrogen
+      - openrouter/mistralai/mistral-nemo
+    vision:
+      - openrouter/z-ai/glm-5.3:high
+      - google-vertex/gemini-4-neon:high
+    memory:
+      - google-vertex/gemini-4-hydrogen
+      - openrouter/mistralai/mistral-nemo
+    widget:
+      - google-vertex/gemini-4-hydrogen
+      - openrouter/mistralai/mistral-nemo
+    fast:
+      - openrouter/upstage/solar-pro4:low
+      - openrouter/mistralai/mistral-nemo
+    expensive:
+      - openrouter/z-ai/glm-5.3:high
+      - openrouter/moonshotai/kimi-k3:high
+    openweight:
+      - openrouter/z-ai/glm-5.3:high
+      - google-vertex/gemini-4-neon:high
+    openweight-max:
+      - openrouter/moonshotai/kimi-k3:high
+      - google-vertex/gemini-4-carbon:high
+    cheap:
+      - google-vertex/gemini-4-hydrogen
+      - openrouter/mistralai/mistral-nemo
     judge:
+      - google-vertex/gemini-decision-2
+      - google-vertex/gemini-4-hydrogen
       - openrouter/~typesafe/jev-latest
       - openrouter/typesafe/jev-1.13
       - openrouter/google/gemini-decision-1
