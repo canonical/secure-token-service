@@ -1101,7 +1101,7 @@ The STS binary provides several commands for managing the service:
 
 ### gRPC Service
 
-**Proto Definition**: [`api/proto/v1/sts.proto`](./api/proto/v1/sts.proto)
+**Proto Definition**: [`sts/v1/sts.proto`](https://github.com/canonical/identity-platform-api/blob/main/proto/sts/v1/sts.proto) (in `canonical/identity-platform-api`)
 
 #### ExchangeSession
 
@@ -1121,7 +1121,7 @@ message ExchangeResponse {
   int64 expires_in = 2;     // Seconds until expiration
 }
 ```
-**JWT Claims (defined in `api/proto/v1/token.proto` — `sts.v1.TokenClaims`)**:
+**JWT Claims (defined in `canonical/identity-platform-api` `proto/sts/v1/token.proto` — `sts.v1.TokenClaims`)**:
 ```json
 {
   "iss": "session-service",

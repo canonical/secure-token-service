@@ -4,7 +4,7 @@ The Secure Token Service provides a gRPC API for session-to-JWT and M2M token ex
 
 ## Service Definition
 
-**Proto file**: [`api/proto/v1/sts.proto`](../../api/proto/v1/sts.proto)
+**Proto file**: [`sts/v1/sts.proto`](https://github.com/canonical/identity-platform-api/blob/main/proto/sts/v1/sts.proto) (in `canonical/identity-platform-api`)
 
 ```protobuf
 syntax = "proto3";
@@ -13,7 +13,7 @@ package sts.v1;
 
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/canonical/secure-token-service/api/proto/v1;stsv1";
+option go_package = "github.com/canonical/identity-platform-api/gen/go/sts/v1;stsv1";
 
 // SecurityTokenService defines the interface for the Secure Token Service.
 service SecurityTokenService {
@@ -77,7 +77,7 @@ Exchanges an opaque session cookie for a signed internal JWT containing user ide
 - `access_token` (string): ES256-signed internal JWT with user claims
 - `expires_in` (int64): Seconds until JWT expiration
 
-**Canonical JWT Claims Schema**: [`api/proto/v1/token.proto`](../../api/proto/v1/token.proto) (`sts.v1.TokenClaims`). Unset claims are omitted; `iat` and `exp` are serialized as RFC 7519 JSON numbers; consumers MUST decode with `DiscardUnknown: true`.
+**Canonical JWT Claims Schema**: [`sts/v1/token.proto`](https://github.com/canonical/identity-platform-api/blob/main/proto/sts/v1/token.proto) (`sts.v1.TokenClaims`, in `canonical/identity-platform-api`). Unset claims are omitted; `iat` and `exp` are serialized as RFC 7519 JSON numbers; consumers MUST decode with `DiscardUnknown: true`.
 
 **JWT Claims Example (OIDC session — `u1_sso_id`, `name`, `tenant_id`, and `groups` omitted when absent)**:
 ```json
@@ -290,7 +290,7 @@ http_filters:
 
 ```go
 import (
-    stsv1 "github.com/canonical/secure-token-service/api/proto/v1"
+    stsv1 "github.com/canonical/identity-platform-api/gen/go/sts/v1"
     "google.golang.org/grpc"
 )
 

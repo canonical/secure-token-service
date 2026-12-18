@@ -8,7 +8,6 @@ GO_BIN?=app
 BINARY_PATH?=bin/$(GO_BIN)
 BINARY_ARCHS?=amd64 arm64 riscv64
 CMD_PATH=./cmd/sts
-PROTO_PATH=api/proto/v1
 CGO_ENABLED?=0
 GOOS?=$(shell $(GO) env GOOS)
 GOARCH?=$(shell $(GO) env GOARCH)
@@ -107,13 +106,10 @@ clean:
 	rm -rf keys/
 	@echo "Clean complete"
 
-# Generate protobuf code (requires protoc)
+# Protobuf definitions are maintained in canonical/identity-platform-api.
 proto:
-	@echo "Generating protobuf code..."
-	protoc --go_out=. --go_opt=paths=source_relative \
-		--go-grpc_out=. --go-grpc_opt=paths=source_relative \
-		$(PROTO_PATH)/*.proto
-	@echo "Protobuf generation complete"
+	@echo "STS protobuf definitions live in github.com/canonical/identity-platform-api (gen/go/sts/v1)."
+	@echo "Update the dependency with: go get github.com/canonical/identity-platform-api/gen/go/sts@<commit-or-tag>"
 
 # Format code
 fmt:
