@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	stsv1 "github.com/canonical/secure-token-service/api/proto/v1"
+	stsv1 "github.com/canonical/identity-platform-api/gen/go/sts/v1"
 	"github.com/canonical/secure-token-service/internal/auth"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/lestrrat-go/jwx/v4/jwk"
